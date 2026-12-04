@@ -1,5 +1,11 @@
-import { cities, navigation, whatsappUrl } from "../../data/data";
+import {
+  cities,
+  navigation,
+  WHATSAPP_NUMBER,
+  whatsappUrl,
+} from "../../data/data";
 import { Arrow } from "../sections/Shared";
+import { DwiTeknikLogo } from "./DwiTeknikLogo";
 
 export default function FooterSection() {
   return (
@@ -8,7 +14,7 @@ export default function FooterSection() {
         <div className="footer-grid">
           <div>
             <a className="brand footer-brand" href="#beranda">
-              <span className="brand-mark">D</span>
+              <DwiTeknikLogo className="brand-logo" />
               <span>Dwi Teknik</span>
             </a>
             <p className="footer-tagline">
@@ -36,7 +42,7 @@ export default function FooterSection() {
           </div>
           <div className="footer-column">
             <h3>Hubungi kami</h3>
-            <p>+62 812-1234-5678</p>
+            <p>{WHATSAPP_NUMBER}</p>
             <a href="mailto:halo@dwiteknik.id">halo@dwiteknik.id</a>
             <p>
               Senin–Minggu

@@ -10,6 +10,7 @@ import {
   type Service,
   whatsappUrl,
 } from "../../data/data";
+import CatalogProductPhoto from "./CatalogProductPhoto";
 import { Arrow } from "./Shared";
 
 type Props = {
@@ -222,10 +223,26 @@ function ProductDialog({
         {product.condition === "Second" ? "Second • teruji" : "Unit baru"}
       </span>
       <h2 id="modal-heading">{product.name}</h2>
+      {product.images?.[0] && (
+        <div className="product-dialog-photo">
+          <CatalogProductPhoto
+            photo={product.images[0]}
+            name={product.name}
+            tone={product.tone}
+          />
+        </div>
+      )}
       <p className="modal-copy">
-        {product.capacity} · {product.energy} · {product.warranty}. Harga unit
-        saja, belum termasuk pengiriman.
+        {product.description || `${product.brand} ${product.model}`}
       </p>
+      <div className="parts-estimate">
+        <strong>Detail unit</strong>
+        <span>
+          Seri {product.model} · {product.capacity} · {product.energy}.{" "}
+          {product.warranty}. Harga unit saja, belum termasuk pemasangan dan
+          pengiriman.
+        </span>
+      </div>
       <label className="install-toggle">
         <input
           type="checkbox"

@@ -8,7 +8,7 @@ export default function HeroSection({
 }: {
   selectedCity: string;
 }) {
-  const serviceArea = selectedCity === "Jabode" ? "Jabodetabek" : selectedCity;
+  const serviceArea = selectedCity === "Jabode" ? "Jabode" : selectedCity;
   const consultationLink = whatsappUrl(
     `Halo Dwi Teknik, saya ingin konsultasi layanan di ${selectedCity}.`,
   );

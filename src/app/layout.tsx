@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   title: "Dwi Teknik — Servis, Jual & Sewa AC Jabodetabek",
   description:
     "Servis AC transparan, pilihan unit baru dan second, serta sewa pendingin acara di Jabodetabek.",
+  icons: {
+    icon: "/dwi-teknik-logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

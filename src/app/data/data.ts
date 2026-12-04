@@ -1,7 +1,36 @@
-export const WHATSAPP_NUMBER = "6281212345678";
+function requiredPublicEnv(name: string, value: string | undefined) {
+  if (!value) {
+    throw new Error(`${name} harus diatur di file .env.`);
+  }
+  return value;
+}
+
+export const WHATSAPP_NUMBER = requiredPublicEnv(
+  "NEXT_PUBLIC_WHATSAPP_NUMBER",
+  process.env.NEXT_PUBLIC_WHATSAPP_NUMBER,
+);
+
+const WHATSAPP_BASE_URL = requiredPublicEnv(
+  "NEXT_PUBLIC_WHATSAPP_URL",
+  process.env.NEXT_PUBLIC_WHATSAPP_URL,
+);
+
+const whatsappUrlNumber = new URL(WHATSAPP_BASE_URL);
+if (
+  whatsappUrlNumber.protocol !== "https:" ||
+  whatsappUrlNumber.hostname !== "wa.me" ||
+  whatsappUrlNumber.pathname.replace(/\D/g, "") !==
+    WHATSAPP_NUMBER.replace(/\D/g, "")
+) {
+  throw new Error(
+    "NEXT_PUBLIC_WHATSAPP_URL harus berupa tautan wa.me yang cocok dengan NEXT_PUBLIC_WHATSAPP_NUMBER.",
+  );
+}
 
 export function whatsappUrl(message: string) {
-  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+  const url = new URL(WHATSAPP_BASE_URL);
+  url.searchParams.set("text", message);
+  return url.toString();
 }
 
 export function formatRupiah(value: number) {
@@ -266,10 +295,21 @@ export function estimateServicePrice({
   return unitPrice === null ? null : unitPrice * count;
 }
 
+export type ProductImage = {
+  id: string;
+  publicUrl: string;
+  altText: string;
+  sortOrder: number;
+  isPrimary: boolean;
+};
+
 export type Product = {
+  id?: string;
+  sku?: string;
   brand: string;
   name: string;
   model: string;
+  description?: string;
   condition: "Baru" | "Second";
   capacity: string;
   pk: number;
@@ -277,6 +317,8 @@ export type Product = {
   energy: string;
   warranty: string;
   tone: string;
+  stockStatus?: "AVAILABLE" | "OUT_OF_STOCK" | "INQUIRY_ONLY";
+  images?: ProductImage[];
 };
 
 export const products: Product[] = [
