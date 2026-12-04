@@ -1,0 +1,241 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum ProductCondition {
+  NEW
+  SECOND
+}
+
+enum ProductStockStatus {
+  AVAILABLE
+  OUT_OF_STOCK
+  INQUIRY_ONLY
+}
+
+enum InquiryType {
+  SERVICE
+  PRODUCT
+  RENTAL
+}
+
+enum InquiryStatus {
+  NEW
+  CONTACTED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum TransactionKind {
+  SERVICE_INCOME
+  PRODUCT_SALE_INCOME
+  AC_PURCHASE_EXPENSE
+  PARTS_PURCHASE_EXPENSE
+  STORE_EXPENSE
+}
+
+enum TransactionStatus {
+  RECORDED
+  PAID
+  CANCELLED
+}
+
+model User {
+  id            String    @id @db.VarChar(180)
+  name          String
+  email         String    @unique @db.VarChar(191)
+  emailVerified Boolean   @default(false)
+  image         String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  role          String    @default("user")
+  banned        Boolean?  @default(false)
+  banReason     String?   @db.Text
+  banExpires    DateTime?
+  sessions      Session[]
+  accounts      Account[]
+  createdTransactions BusinessTransaction[] @relation("TransactionCreator")
+  updatedTransactions BusinessTransaction[] @relation("TransactionUpdater")
+}
+
+model Session {
+  id             String   @id @db.VarChar(180)
+  expiresAt      DateTime
+  token          String   @unique @db.VarChar(191)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  ipAddress      String?  @db.VarChar(45)
+  userAgent      String?  @db.Text
+  userId         String   @db.VarChar(180)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonatedBy String?  @db.VarChar(180)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @db.VarChar(180)
+  accountId             String    @db.Text
+  providerId            String
+  userId                String    @db.VarChar(180)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?   @db.Text
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @db.VarChar(180)
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model Service {
+  id          String   @id @default(cuid()) @db.VarChar(180)
+  slug        String   @unique @db.VarChar(191)
+  name        String   @unique @db.VarChar(191)
+  description String   @db.Text
+  price       Int
+  priceLabel  String
+  note        String
+  tone        String
+  checklist   Json
+  parts       String   @db.Text
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Product {
+  id          String             @id @default(cuid()) @db.VarChar(180)
+  sku         String             @unique @db.VarChar(191)
+  brand       String             @db.VarChar(80)
+  name        String             @db.VarChar(120)
+  model       String             @db.VarChar(80)
+  description String             @db.Text
+  condition   ProductCondition
+  capacity    String             @db.VarChar(40)
+  pk          Decimal            @db.Decimal(4, 1)
+  price       Int
+  energy      String             @db.VarChar(120)
+  warranty    String             @db.VarChar(120)
+  tone        String             @db.VarChar(24)
+  stockStatus ProductStockStatus @default(AVAILABLE)
+  isActive    Boolean            @default(true)
+  images      ProductImage[]
+  inquiries   Inquiry[]
+  transactions BusinessTransaction[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([isActive, condition, pk])
+}
+
+model ProductImage {
+  id        String   @id @default(cuid()) @db.VarChar(180)
+  productId String   @db.VarChar(180)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  objectKey String   @unique @db.VarChar(191)
+  publicUrl String
+  altText   String   @db.VarChar(180)
+  sortOrder Int      @default(0)
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId, isPrimary, sortOrder])
+}
+
+model Inquiry {
+  id                   String        @id @default(cuid()) @db.VarChar(180)
+  type                 InquiryType
+  status               InquiryStatus @default(NEW)
+  name                 String        @db.VarChar(100)
+  phone                String        @db.VarChar(20)
+  area                 String        @db.VarChar(150)
+  requestedDate        DateTime?     @db.Date
+  serviceNeed          String?       @db.VarChar(120)
+  acType               String?       @db.VarChar(80)
+  capacity             Decimal?      @db.Decimal(4, 1)
+  units                Int?
+  productId            String?       @db.VarChar(180)
+  product              Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productNameSnapshot  String?
+  installIncluded      Boolean?
+  eventAreaSqm         Int?
+  venueType            String?       @db.VarChar(40)
+  recommendedUnits     Int?
+  customerNote         String?       @db.Text
+  internalNote         String?       @db.Text
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  transactions         BusinessTransaction[]
+
+  @@index([type, status, createdAt])
+  @@index([phone, createdAt])
+  @@index([createdAt])
+}
+
+model BusinessTransaction {
+  id          String            @id @default(cuid()) @db.VarChar(180)
+  kind        TransactionKind
+  status      TransactionStatus @default(RECORDED)
+  occurredAt  DateTime          @db.Date
+  amount      BigInt
+  method      String?           @db.VarChar(80)
+  description String            @db.VarChar(300)
+  internalNote String?          @db.Text
+  inquiryId   String?           @db.VarChar(180)
+  inquiry     Inquiry?          @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  productId   String?           @db.VarChar(180)
+  product     Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  createdById String            @db.VarChar(180)
+  createdBy   User              @relation("TransactionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById String?           @db.VarChar(180)
+  updatedBy   User?             @relation("TransactionUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([kind, status, occurredAt])
+  @@index([occurredAt, status])
+  @@index([inquiryId])
+}
+
+model RateLimitBucket {
+  key       String   @id @db.VarChar(64)
+  count     Int
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+model StorageCleanupTask {
+  id          String   @id @default(cuid()) @db.VarChar(180)
+  objectKey   String   @unique @db.VarChar(191)
+  attempts    Int      @default(0)
+  lastError   String?
+  nextAttempt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([nextAttempt])
+}

@@ -31,6 +31,8 @@ export default function HomePage() {
   const [eventType, setEventType] = useState("Dalam ruang");
   const [lead, setLead] = useState<LeadFields>(emptyLead);
   const [submittedLead, setSubmittedLead] = useState<LeadFields | null>(null);
+  const [isSubmittingLead, setIsSubmittingLead] = useState(false);
+  const [leadSubmissionError, setLeadSubmissionError] = useState("");
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -64,6 +66,7 @@ export default function HomePage() {
             : service.name;
     setLead((current) => ({ ...current, need }));
     setSubmittedLead(null);
+    setLeadSubmissionError("");
     setModal(null);
     window.setTimeout(
       () =>
@@ -90,11 +93,61 @@ export default function HomePage() {
   ) => {
     setLead((current) => ({ ...current, [key]: value }));
     setSubmittedLead(null);
+    setLeadSubmissionError("");
   };
 
-  const submitLead = (event: FormEvent<HTMLFormElement>) => {
+  const submitLead = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSubmittedLead(lead);
+    setSubmittedLead(null);
+    setLeadSubmissionError("");
+    setIsSubmittingLead(true);
+
+    try {
+      let response: Response;
+      try {
+        response = await fetch("/api/inquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "service",
+            name: lead.name,
+            phone: lead.phone,
+            need: lead.need,
+            acType: lead.acType,
+            capacity: lead.capacity,
+            units: lead.units,
+            date: lead.date,
+            area: lead.area,
+            notes: lead.notes,
+          }),
+        });
+      } catch {
+        throw new Error("Tidak dapat terhubung ke server. Coba lagi.");
+      }
+
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("Server mengirim respons yang tidak dapat dibaca.");
+      }
+
+      if (!response.ok) {
+        throw new Error(readInquiryError(payload));
+      }
+      if (!isSavedInquiry(payload)) {
+        throw new Error("Server belum mengonfirmasi penyimpanan permintaan.");
+      }
+      setSubmittedLead(lead);
+    } catch (error) {
+      setLeadSubmissionError(
+        error instanceof Error
+          ? error.message
+          : "Permintaan gagal disimpan. Silakan coba lagi.",
+      );
+    } finally {
+      setIsSubmittingLead(false);
+    }
   };
 
   const estimatedPrice = estimateServicePrice(lead);
@@ -120,6 +173,8 @@ export default function HomePage() {
           lead={lead}
           submittedLead={submittedLead}
           estimatedPrice={estimatedPrice}
+          isSubmitting={isSubmittingLead}
+          submissionError={leadSubmissionError}
           onUpdate={updateLead}
           onSubmit={submitLead}
         />
@@ -137,4 +192,39 @@ export default function HomePage() {
       />
     </>
   );
+}
+
+function isSavedInquiry(payload: unknown): payload is {
+  data: { id: string; type: string; status: string };
+  error: null;
+} {
+  if (!payload || typeof payload !== "object" || !("data" in payload)) {
+    return false;
+  }
+  const data = payload.data;
+  return Boolean(
+    data &&
+      typeof data === "object" &&
+      "id" in data &&
+      typeof data.id === "string" &&
+      "type" in data &&
+      data.type === "SERVICE" &&
+      "status" in data &&
+      data.status === "NEW",
+  );
+}
+
+function readInquiryError(payload: unknown) {
+  if (
+    payload &&
+    typeof payload === "object" &&
+    "error" in payload &&
+    payload.error &&
+    typeof payload.error === "object" &&
+    "message" in payload.error &&
+    typeof payload.error.message === "string"
+  ) {
+    return payload.error.message;
+  }
+  return "Permintaan gagal disimpan. Silakan coba lagi.";
 }

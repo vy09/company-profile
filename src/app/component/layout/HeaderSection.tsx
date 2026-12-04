@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, Menu, X } from "lucide-react";
 import { cities, navigation } from "../../data/data";
+import { DwiTeknikLogo } from "./DwiTeknikLogo";
 
 type Props = {
   activeSection: string;
@@ -86,7 +87,7 @@ export default function HeaderSection({
     <header className="navbar">
       <div className="nav-inner">
         <a className="brand" href="#beranda" aria-label="Dwi Teknik, ke beranda">
-          <span className="brand-mark">D</span>
+          <DwiTeknikLogo className="brand-logo" />
           <span>Dwi Teknik</span>
         </a>
         <nav

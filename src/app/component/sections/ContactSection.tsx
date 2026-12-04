@@ -5,6 +5,7 @@ import {
   acTypes,
   estimateServicePrice,
   serviceNeeds,
+  WHATSAPP_NUMBER,
   type LeadFields,
   whatsappUrl,
   formatRupiah,
@@ -15,6 +16,8 @@ type Props = {
   lead: LeadFields;
   submittedLead: LeadFields | null;
   estimatedPrice: number | null;
+  isSubmitting: boolean;
+  submissionError: string;
   onUpdate: <K extends keyof LeadFields>(key: K, value: LeadFields[K]) => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
 };
@@ -59,6 +62,8 @@ export default function ContactSection({
   lead,
   submittedLead,
   estimatedPrice,
+  isSubmitting,
+  submissionError,
   onUpdate,
   onSubmit,
 }: Props) {
@@ -89,7 +94,7 @@ export default function ContactSection({
           </a>
           <div className="contact-details">
             <div className="contact-detail">
-              <strong>+62 812-1234-5678</strong>
+              <strong>{WHATSAPP_NUMBER}</strong>
               <span>WhatsApp / telepon</span>
             </div>
             <div className="contact-detail">
@@ -99,13 +104,31 @@ export default function ContactSection({
               </span>
             </div>
           </div>
+          <div className="contact-map-wrap">
+            <iframe
+              className="contact-map"
+              src="https://www.google.com/maps?q=-6.4051856,106.8478688&z=17&output=embed"
+              title="Lokasi Dwi Teknik di Google Maps"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+            <a
+              className="contact-map-link"
+              href="https://maps.app.goo.gl/7Wqfq5sCabDxmq9XA"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Buka petunjuk arah di Google Maps
+            </a>
+          </div>
         </aside>
 
         <div className="lead-form-wrap">
           <h2>Minta estimasi & jadwal</h2>
           <p className="form-intro">
-            Isi detail singkat. Estimasi awal langsung muncul; permintaan
-            dikirim melalui WhatsApp Anda.
+            Isi detail singkat untuk menyimpan permintaan. Estimasi tetap
+            indikatif; Anda dapat meninjau ringkasan dan mengirimkannya melalui
+            WhatsApp setelah permintaan tersimpan.
           </p>
           <form className="lead-form" onSubmit={onSubmit}>
             <div className="form-field">
@@ -229,11 +252,19 @@ export default function ContactSection({
                   : getUnpricedReason(lead)}
               </strong>
             </div>
+            {submissionError && (
+              <p className="lead-submit-error" role="alert">
+                Permintaan belum tersimpan: {submissionError}
+              </p>
+            )}
             <button
               className="pill-button pill-button--green lead-submit"
               type="submit"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
             >
-              Kirim permintaan estimasi <Arrow />
+              {isSubmitting ? "Menyimpan permintaan…" : "Kirim permintaan estimasi"}{" "}
+              {!isSubmitting && <Arrow />}
             </button>
             <p className="form-disclaimer">
               Estimasi dapat berubah setelah pengecekan kebutuhan dan lokasi.
@@ -243,10 +274,10 @@ export default function ContactSection({
 
           {submittedLead && (
             <div className="confirmation-card" role="status">
-              <h3>Permintaan siap dikirim</h3>
+              <h3>Permintaan tersimpan</h3>
               <p>
-                Periksa ringkasan berikut. WhatsApp akan terbuka dengan pesan
-                yang sudah disiapkan untuk tim Dwi Teknik.
+                Permintaan berhasil disimpan. Periksa ringkasan berikut, lalu
+                kirim detailnya melalui WhatsApp ke tim Dwi Teknik.
               </p>
               <div className="confirmation-summary">
                 {`${submittedLead.name} · ${submittedLead.need}\n${submittedLead.acType} ${submittedLead.capacity} PK · ${submittedLead.units} ${getQuantityUnit(submittedLead.need)}\n${submittedLead.date} · ${submittedLead.area}`}
