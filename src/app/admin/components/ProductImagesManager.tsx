@@ -11,14 +11,23 @@ import {
   type ProductImage,
 } from "@/lib/admin-api";
 import { AdminDialog } from "./AdminDialog";
+import { notifyProductCatalogUpdated } from "@/lib/product-catalog-events";
 import styles from "../admin.module.css";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_SORT_ORDER = 1000;
 const MAX_ALT_TEXT_LENGTH = 180;
 const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const productImageViews = [
+  { key: "front", label: "Tampak depan", sortOrder: 0 },
+  { key: "back", label: "Tampak belakang", sortOrder: 1 },
+  { key: "detail", label: "Detail produk", sortOrder: 2 },
+] as const;
 
 type ImageDraft = { altText: string; sortOrder: string; isPrimary: boolean };
+type ProductImageViewKey = (typeof productImageViews)[number]["key"];
+type ProductImageViewFiles = Record<ProductImageViewKey, File | null>;
+type ProductImageViewPreviews = Record<ProductImageViewKey, string>;
 type ProductDraft = {
   sku: string;
   brand: string;
@@ -55,6 +64,14 @@ function emptyProductDraft(): ProductDraft {
   };
 }
 
+function emptyProductImageViewFiles(): ProductImageViewFiles {
+  return { front: null, back: null, detail: null };
+}
+
+function emptyProductImageViewPreviews(): ProductImageViewPreviews {
+  return { front: "", back: "", detail: "" };
+}
+
 function productDraftFrom(product: AdminProduct): ProductDraft {
   return {
     sku: product.sku,
@@ -81,11 +98,10 @@ export function ProductImagesManager() {
   const [imagesProductId, setImagesProductId] = useState("");
   const [drafts, setDrafts] = useState<Record<string, ImageDraft>>({});
   const [replaceFiles, setReplaceFiles] = useState<Record<string, File | null>>({});
-  const [productImageFile, setProductImageFile] = useState<File | null>(null);
-  const [productImageAltText, setProductImageAltText] = useState("");
-  const [productImageSortOrder, setProductImageSortOrder] = useState("0");
-  const [productImagePrimary, setProductImagePrimary] = useState(true);
-  const [productImagePreview, setProductImagePreview] = useState("");
+  const [productImageViewFiles, setProductImageViewFiles] =
+    useState<ProductImageViewFiles>(emptyProductImageViewFiles);
+  const [productImageViewPreviews, setProductImageViewPreviews] =
+    useState<ProductImageViewPreviews>(emptyProductImageViewPreviews);
   const [reloadProducts, setReloadProducts] = useState(0);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [loadingImages, setLoadingImages] = useState(false);
@@ -99,14 +115,13 @@ export function ProductImagesManager() {
   const [productToDelete, setProductToDelete] = useState<AdminProduct | null>(null);
   const [deletingProduct, setDeletingProduct] = useState(false);
   const [imageToDelete, setImageToDelete] = useState<ProductImage | null>(null);
-  const productImageInput = useRef<HTMLInputElement>(null);
-  const productImagePreviewRef = useRef<string | null>(null);
+  const productImagePreviewRefs = useRef<Partial<ProductImageViewPreviews>>({});
 
   useEffect(
     () => () => {
-      if (productImagePreviewRef.current) {
-        URL.revokeObjectURL(productImagePreviewRef.current);
-      }
+      Object.values(productImagePreviewRefs.current).forEach((preview) => {
+        if (preview) URL.revokeObjectURL(preview);
+      });
     },
     [],
   );
@@ -241,16 +256,12 @@ export function ProductImagesManager() {
   }
 
   function resetProductImageDraft() {
-    if (productImagePreviewRef.current) {
-      URL.revokeObjectURL(productImagePreviewRef.current);
-      productImagePreviewRef.current = null;
-    }
-    setProductImagePreview("");
-    setProductImageFile(null);
-    setProductImageAltText("");
-    setProductImageSortOrder("0");
-    setProductImagePrimary(true);
-    if (productImageInput.current) productImageInput.current.value = "";
+    Object.values(productImagePreviewRefs.current).forEach((preview) => {
+      if (preview) URL.revokeObjectURL(preview);
+    });
+    productImagePreviewRefs.current = {};
+    setProductImageViewFiles(emptyProductImageViewFiles());
+    setProductImageViewPreviews(emptyProductImageViewPreviews());
   }
 
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
@@ -262,22 +273,24 @@ export function ProductImagesManager() {
       setError("Periksa kapasitas PK dan harga produk.");
       return;
     }
-    const sortOrder = Number(productImageSortOrder);
-    if (
-      productImageFile &&
-      (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > MAX_SORT_ORDER)
-    ) {
-      setError(`Urutan gambar harus berupa bilangan bulat antara 0 dan ${MAX_SORT_ORDER}.`);
+    const missingViews = productImageViews.filter((view) => {
+      const currentImage = editingProduct?.images.find(
+        (image) => image.sortOrder === view.sortOrder,
+      );
+      return !currentImage && !productImageViewFiles[view.key];
+    });
+    if (missingViews.length > 0) {
+      setError(
+        `Wajib unggah foto: ${missingViews.map((view) => view.label.toLowerCase()).join(", ")}.`,
+      );
       return;
     }
-    if (productImageFile) {
-      const fileError = validateFile(productImageFile);
+    for (const view of productImageViews) {
+      const file = productImageViewFiles[view.key];
+      if (!file) continue;
+      const fileError = validateFile(file);
       if (fileError) {
         setError(fileError);
-        return;
-      }
-      if (productImageAltText.trim().length < 3) {
-        setError("Alt text gambar minimal 3 karakter.");
         return;
       }
     }
@@ -287,51 +300,70 @@ export function ProductImagesManager() {
     setMessage("");
     let savedProduct: AdminProduct | null = null;
     try {
-      const body = JSON.stringify({ ...productDraft, pk, price });
-      savedProduct = await adminApi<AdminProduct>(
-        editingProduct
-          ? `/api/admin/products/${editingProduct.id}`
-          : "/api/admin/products",
-        {
-          method: editingProduct ? "PATCH" : "POST",
-          body,
-        },
-      );
-      setProductId(savedProduct.id);
-      if (productImageFile) {
-        const imageBody = new FormData();
-        imageBody.set("file", productImageFile);
-        imageBody.set("altText", productImageAltText.trim());
-        imageBody.set("sortOrder", String(sortOrder));
-        imageBody.set("isPrimary", String(productImagePrimary));
-        await adminApi<ProductImage>(
-          `/api/admin/products/${savedProduct.id}/images`,
+      const productData = { ...productDraft, pk, price };
+      if (editingProduct) {
+        savedProduct = await adminApi<AdminProduct>(
+          `/api/admin/products/${editingProduct.id}`,
           {
-            method: "POST",
-            body: imageBody,
+            method: "PATCH",
+            body: JSON.stringify(productData),
           },
         );
+        for (const view of productImageViews) {
+          const file = productImageViewFiles[view.key];
+          if (!file) continue;
+          const existingImage = editingProduct.images.find(
+            (image) => image.sortOrder === view.sortOrder,
+          );
+          const imageBody = new FormData();
+          imageBody.set("file", file);
+          imageBody.set("altText", `${savedProduct.name} - ${view.label.toLowerCase()}`);
+          imageBody.set("sortOrder", String(view.sortOrder));
+          imageBody.set("isPrimary", String(view.sortOrder === 0));
+          await adminApi(
+            existingImage
+              ? `/api/admin/products/${savedProduct.id}/images/${existingImage.id}`
+              : `/api/admin/products/${savedProduct.id}/images`,
+            {
+              method: existingImage ? "PATCH" : "POST",
+              body: imageBody,
+            },
+          );
+        }
+      } else {
+        const body = new FormData();
+        body.set("product", JSON.stringify(productData));
+        for (const view of productImageViews) {
+          const file = productImageViewFiles[view.key];
+          if (file) body.set(view.key, file);
+        }
+        savedProduct = await adminApi<AdminProduct>("/api/admin/products", {
+          method: "POST",
+          body,
+        });
       }
+      setProductId(savedProduct.id);
       setProductDialogOpen(false);
-      setMessage(productImageFile
+      setMessage(productImageViews.some((view) => productImageViewFiles[view.key])
         ? editingProduct
-          ? "Detail produk dan foto berhasil diperbarui."
-          : "Produk dan foto berhasil ditambahkan ke katalog."
+          ? "Detail produk dan foto tampak depan, belakang, serta detail berhasil diperbarui."
+          : "Produk dan tiga foto wajib berhasil ditambahkan ke katalog."
         : editingProduct
           ? "Detail katalog berhasil diperbarui."
           : "Produk baru berhasil ditambahkan ke katalog.");
+      notifyProductCatalogUpdated();
       resetProductImageDraft();
       refreshImages();
     } catch (cause) {
       const detail =
         cause instanceof Error ? cause.message : "Terjadi kesalahan yang tidak diketahui.";
       if (savedProduct) {
-        setEditingProduct(savedProduct);
-        setProductDraft(productDraftFrom(savedProduct));
-        setError(`Produk berhasil disimpan, tetapi foto gagal diunggah: ${detail}`);
+        setProductDialogOpen(false);
+        setError(`Detail produk tersimpan, tetapi sebagian foto gagal diproses: ${detail}`);
+        notifyProductCatalogUpdated();
         refreshImages();
       } else {
-        setError(`Detail produk gagal disimpan: ${detail}`);
+        setError(`Produk atau foto wajib gagal disimpan: ${detail}`);
       }
     } finally {
       setSavingProduct(false);
@@ -353,6 +385,7 @@ export function ProductImagesManager() {
           ? "Produk dihapus. Sebagian file gambar menunggu proses pembersihan ulang."
           : "Produk dan gambar terkait berhasil dihapus.",
       );
+      notifyProductCatalogUpdated();
       if (productId === productToDelete.id) {
         setProductId("");
         setImages([]);
@@ -367,26 +400,26 @@ export function ProductImagesManager() {
     }
   }
 
-  function chooseProductImage(file: File | null) {
+  function chooseProductImage(view: ProductImageViewKey, file: File | null) {
     if (!file) return;
     const fileError = validateFile(file);
     setError(fileError);
     if (fileError) {
-      resetProductImageDraft();
-      if (productImageInput.current) productImageInput.current.value = "";
+      const currentPreview = productImagePreviewRefs.current[view];
+      if (currentPreview) URL.revokeObjectURL(currentPreview);
+      delete productImagePreviewRefs.current[view];
+      setProductImageViewPreviews((current) => ({ ...current, [view]: "" }));
+      setProductImageViewFiles((current) => ({ ...current, [view]: null }));
       return;
     }
-    if (productImagePreviewRef.current) {
-      URL.revokeObjectURL(productImagePreviewRef.current);
+    const currentPreview = productImagePreviewRefs.current[view];
+    if (currentPreview) {
+      URL.revokeObjectURL(currentPreview);
     }
     const previewUrl = URL.createObjectURL(file);
-    productImagePreviewRef.current = previewUrl;
-    setProductImagePreview(previewUrl);
-    setProductImageFile(file);
-    setProductImageAltText(file.name.slice(0, MAX_ALT_TEXT_LENGTH));
-    if (productImageInput.current) {
-      productImageInput.current.value = "";
-    }
+    productImagePreviewRefs.current[view] = previewUrl;
+    setProductImageViewPreviews((current) => ({ ...current, [view]: previewUrl }));
+    setProductImageViewFiles((current) => ({ ...current, [view]: file }));
   }
 
   async function saveImage(
@@ -404,6 +437,13 @@ export function ProductImagesManager() {
     const sortOrder = Number(draft.sortOrder);
     if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > MAX_SORT_ORDER) {
       setError(`Urutan gambar harus berupa bilangan bulat antara 0 dan ${MAX_SORT_ORDER}.`);
+      return;
+    }
+    if (
+      (image.sortOrder <= 2 && sortOrder !== image.sortOrder) ||
+      (image.sortOrder > 2 && sortOrder <= 2)
+    ) {
+      setError("Urutan tiga foto wajib tidak dapat diubah.");
       return;
     }
     if (draft.altText.trim().length < 3) {
@@ -439,6 +479,7 @@ export function ProductImagesManager() {
           ? "Gambar diperbarui, tetapi penghapusan file lama masih menunggu proses ulang."
           : "Perubahan gambar berhasil disimpan.",
       );
+      notifyProductCatalogUpdated();
       await refreshImages();
     } catch (cause) {
       setError(
@@ -449,13 +490,12 @@ export function ProductImagesManager() {
     }
   }
 
-  async function makePrimary(image: ProductImage) {
-    setImageDraft(image.id, { isPrimary: true });
-    await saveImage(image, false, { isPrimary: true });
-  }
-
   function deleteImage(image: ProductImage) {
     if (!productId || busy) return;
+    if (image.sortOrder <= 2) {
+      setError("Foto tampak depan, belakang, dan detail wajib ada. Ganti foto melalui Edit detail produk.");
+      return;
+    }
     setImageToDelete(image);
     setError("");
     setMessage("");
@@ -477,6 +517,7 @@ export function ProductImagesManager() {
           ? "Gambar dihapus dari katalog, tetapi file storage menunggu penghapusan ulang."
           : "Gambar berhasil dihapus.",
       );
+      notifyProductCatalogUpdated();
       setImageToDelete(null);
       await refreshImages();
     } catch (cause) {
@@ -664,6 +705,7 @@ export function ProductImagesManager() {
                           className={`${styles.input} ${styles.orderInput}`}
                           type="number"
                           min="0"
+                          disabled={image.sortOrder <= 2}
                           max={MAX_SORT_ORDER}
                           step="1"
                           value={draft.sortOrder}
@@ -710,24 +752,16 @@ export function ProductImagesManager() {
                         >
                           {busy === image.id ? "Menyimpan..." : "Simpan perubahan"}
                         </button>
-                        {!image.isPrimary && (
+                        {image.sortOrder > 2 && (
                           <button
-                            className={styles.textButton}
+                            className={styles.dangerButton}
                             type="button"
                             disabled={busy !== ""}
-                            onClick={() => void makePrimary(image)}
+                            onClick={() => void deleteImage(image)}
                           >
-                            Jadikan utama
+                            Hapus
                           </button>
                         )}
-                        <button
-                          className={styles.dangerButton}
-                          type="button"
-                          disabled={busy !== ""}
-                          onClick={() => void deleteImage(image)}
-                        >
-                          Hapus
-                        </button>
                       </div>
                     </div>
                   </article>
@@ -892,130 +926,66 @@ export function ProductImagesManager() {
                 required
               />
             </label>
-            {editingProduct && (
-              <div className={`${styles.productImageGalleryField} ${styles.productFormFull}`}>
-                <div className={styles.productImageGalleryHeading}>
-                  <strong>Foto tersimpan</strong>
-                  <span>
-                    {editingProduct.images.length} foto · terhubung ke produk ini
-                  </span>
-                </div>
-                {editingProduct.images.length > 0 ? (
-                  <div className={styles.productImageGalleryPreview}>
-                    {editingProduct.images.map((image) => (
-                      <figure
-                        className={styles.productImageGalleryItem}
-                        key={image.id}
-                      >
-                        <Image
-                          src={image.publicUrl}
-                          alt={image.altText}
-                          width={180}
-                          height={120}
-                          unoptimized
+            <section className={`${styles.productViewUploadSection} ${styles.productFormFull}`}>
+              <div className={styles.productImageGalleryHeading}>
+                <strong>Foto produk wajib *</strong>
+                <span>
+                  Unggah tampak depan, tampak belakang, dan detail produk. JPEG, PNG, atau WebP · Maks. 5 MB per foto.
+                </span>
+              </div>
+              <div className={styles.productViewUploadGrid}>
+                {productImageViews.map((view) => {
+                  const existingImage = editingProduct?.images.find(
+                    (image) => image.sortOrder === view.sortOrder,
+                  );
+                  const file = productImageViewFiles[view.key];
+                  const preview = productImageViewPreviews[view.key];
+                  return (
+                    <div className={styles.productViewUploadCard} key={view.key}>
+                      <strong>{view.label} *</strong>
+                      <div className={styles.productViewUploadPreview}>
+                        {preview || existingImage?.publicUrl ? (
+                          <Image
+                            src={preview || existingImage?.publicUrl || ""}
+                            alt={`${view.label} ${productDraft.name || "produk"}`}
+                            width={480}
+                            height={320}
+                            unoptimized
+                          />
+                        ) : (
+                          <span>Foto belum diunggah</span>
+                        )}
+                      </div>
+                      <label className={styles.uploadDropzone}>
+                        <Upload size={20} aria-hidden="true" />
+                        <strong>
+                          {file?.name ??
+                            (existingImage ? "Ganti foto" : "Pilih foto wajib")}
+                        </strong>
+                        <small>
+                          {existingImage && !file
+                            ? "Foto saat ini tersimpan"
+                            : "Pilih file untuk tampilan ini"}
+                        </small>
+                        <input
+                          className={styles.uploadInput}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          aria-label={`Unggah foto ${view.label.toLowerCase()}`}
+                          onChange={(event) => {
+                            chooseProductImage(
+                              view.key,
+                              event.currentTarget.files?.[0] ?? null,
+                            );
+                            event.currentTarget.value = "";
+                          }}
                         />
-                        <figcaption>
-                          {image.isPrimary
-                            ? "Foto utama"
-                            : `Foto tambahan · urutan ${image.sortOrder}`}
-                        </figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                ) : (
-                  <p className={styles.fieldHint}>Belum ada foto pada produk ini.</p>
-                )}
+                      </label>
+                    </div>
+                  );
+                })}
               </div>
-            )}
-            <label className={`${styles.filterField} ${styles.productFormFull}`}>
-              <span>Tambah foto ke galeri produk (opsional)</span>
-              <span
-                className={styles.uploadDropzone}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  chooseProductImage(event.dataTransfer.files[0] ?? null);
-                }}
-              >
-                <Upload size={23} aria-hidden="true" />
-                <strong>
-                  {productImageFile
-                    ? productImageFile.name
-                    : "Tarik foto ke sini, atau pilih dari perangkat"}
-                </strong>
-                <small>JPEG, PNG, WebP · Maks. 5 MB per file</small>
-                <span className={styles.uploadChoose}>Pilih file</span>
-                <input
-                  ref={productImageInput}
-                  className={styles.uploadInput}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) =>
-                    chooseProductImage(event.target.files?.[0] ?? null)
-                  }
-                />
-              </span>
-            </label>
-            {productImageFile && productImagePreview && (
-              <div
-                className={`${styles.productImageUploadPreview} ${styles.productFormFull}`}
-                role="status"
-              >
-                <Image
-                  className={styles.productImageUploadPreviewImage}
-                  src={productImagePreview}
-                  alt={`Pratinjau ${productImageFile.name}`}
-                  width={480}
-                  height={320}
-                  unoptimized
-                />
-                <div className={styles.productImageUploadPreviewInfo}>
-                  <strong>Pratinjau foto baru</strong>
-                  <span>{productImageFile.name}</span>
-                  <small>Foto akan ditambahkan ke galeri saat produk disimpan.</small>
-                  <button
-                    className={styles.textButton}
-                    type="button"
-                    disabled={savingProduct}
-                    onClick={resetProductImageDraft}
-                  >
-                    Hapus foto terpilih
-                  </button>
-                </div>
-              </div>
-            )}
-            <label className={styles.filterField}>
-              <span>Alt text foto</span>
-              <input
-                className={styles.input}
-                value={productImageAltText}
-                maxLength={MAX_ALT_TEXT_LENGTH}
-                minLength={productImageFile ? 3 : undefined}
-                required={Boolean(productImageFile)}
-                onChange={(event) => setProductImageAltText(event.target.value)}
-              />
-            </label>
-            <label className={styles.filterField}>
-              <span>Urutan tampil foto</span>
-              <input
-                className={styles.input}
-                type="number"
-                min="0"
-                max={MAX_SORT_ORDER}
-                step="1"
-                value={productImageSortOrder}
-                required={Boolean(productImageFile)}
-                onChange={(event) => setProductImageSortOrder(event.target.value)}
-              />
-            </label>
-            <label className={`${styles.checkboxField} ${styles.productFormFull}`}>
-              <input
-                type="checkbox"
-                checked={productImagePrimary}
-                onChange={(event) => setProductImagePrimary(event.target.checked)}
-              />
-              Jadikan foto utama
-            </label>
+            </section>
             <label className={styles.filterField}>
               <span>Status stok *</span>
               <select

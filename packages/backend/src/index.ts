@@ -9,6 +9,7 @@ export {
 export {
   createProduct,
   createProductImage,
+  createProductWithImages,
   deleteProduct,
   deleteProductImage,
   listAdminProducts,

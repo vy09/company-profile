@@ -26,7 +26,7 @@ Backend logic lives in the `@dwi-teknik/backend` npm workspace. The frontend sta
 
 ### Setup
 
-1. Provide MySQL 8.0.16+ (or MariaDB 10.2.1+) and a private S3-compatible bucket (for example, S3 or MinIO). The local development server used for verification is MariaDB 10.4.32. Create the application database with a case-insensitive UTF-8 collation so inquiry search remains case-insensitive:
+1. Provide MySQL 8.0.16+ (or MariaDB 10.2.1+). Product images use local private storage during development by default; production requires a private S3-compatible bucket (for example, S3 or MinIO). The local development server used for verification is MariaDB 10.4.32. Create the application database with a case-insensitive UTF-8 collation so inquiry search remains case-insensitive:
 
    ```sql
    CREATE DATABASE dwi_teknik CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -76,7 +76,7 @@ catalog prices/capacity, and positive transaction amounts. API validation
 remains authoritative for user-friendly errors. The initial migration is kept
 immutable after deployment; later changes are additive migrations.
 
-   This creates both accounts, or updates the roles of existing accounts with matching email addresses without changing their passwords. Use different email addresses and passwords. Remove the bootstrap passwords from the environment after it succeeds. Better Auth handles password hashing; public sign-up is disabled in the application. Use real S3 credentials for product image uploads; example/placeholder credentials are rejected.
+   This creates both accounts, or updates the roles of existing accounts with matching email addresses without changing their passwords. Use different email addresses and passwords. Remove the bootstrap passwords from the environment after it succeeds. Better Auth handles password hashing; public sign-up is disabled in the application.
 5. Start the website with `npm run dev`; its `predev` hook regenerates Prisma Client from the current schema. In production, apply committed migrations with `npm run db:deploy`, then seed only if the initial service/product records are needed.
 
 The seed imports the existing static service and product catalog by slug/SKU, creating missing records without overwriting products already managed in the dashboard. It does not import estimated prices as transactions. Product image files are stored in the private object bucket and streamed through an endpoint that checks the product is active.
@@ -94,6 +94,7 @@ The seed imports the existing static service and product catalog by slug/SKU, cr
 | `S3_ENDPOINT` | S3-compatible endpoint URL |
 | `S3_REGION` | Storage region |
 | `S3_BUCKET` | Private bucket used for product images |
+| `PRODUCT_IMAGE_STORAGE` | `local` for development-only filesystem storage, or `s3`; production requires S3 |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Object storage credentials |
 | `BOOTSTRAP_SUPER_ADMIN_EMAIL` / `BOOTSTRAP_SUPER_ADMIN_PASSWORD` / `BOOTSTRAP_SUPER_ADMIN_NAME` | Super admin bootstrap values |
 | `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` / `BOOTSTRAP_ADMIN_NAME` | Restricted admin bootstrap values |
@@ -121,7 +122,7 @@ All JSON responses use `{ "data": ..., "error": null }` on success and `{ "data"
 
 The existing service form saves an inquiry record without including its client-calculated estimate, then keeps the existing WhatsApp handoff available. That estimate is not a transaction or revenue item. Transactions store integer rupiah values as `BigInt`; API amounts are serialized as strings to preserve precision.
 
-Image uploads accept JPEG, PNG, and WebP up to 5 MB. Admin multipart requests use the `file`, `altText`, `sortOrder`, and `isPrimary` fields. The product catalog continues to show its existing AC illustration when an image is unavailable. Keep the bucket private so access remains gated by the active-product image endpoint.
+Product creation requires three JPEG, PNG, or WebP images (up to 5 MB each): front, back, and product detail. They are stored at image sort orders 0, 1, and 2, respectively; the front view is the primary image. Existing products can replace any view from the edit form, and cannot delete the required three views. Local development images are stored under `.local-storage/product-images`; this directory is ignored by git and is not appropriate for production. Production image access remains gated by the active-product image endpoint and private bucket.
 
 The committed Prisma migrations define a fresh MySQL schema; changing providers does not copy existing PostgreSQL rows. If the previous PostgreSQL database contains records that must be retained, export and transform those records for MySQL before switching the application. Do not point the initial MySQL migration at a PostgreSQL URL or reuse the old PostgreSQL migration history.
 

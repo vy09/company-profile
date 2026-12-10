@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/.local-storage/
 
 # next.js
 /.next/

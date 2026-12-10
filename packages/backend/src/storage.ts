@@ -4,7 +4,9 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { dirname, extname, resolve, sep } from "node:path";
 import { ApiError } from "./errors";
 
 const maxImageSize = 5 * 1024 * 1024;
@@ -40,8 +42,29 @@ const imageSignatures = {
 } as const;
 
 let client: S3Client | undefined;
+let localStorageNoticeLogged = false;
 
-function getStorageConfig() {
+type S3StorageConfig = {
+  driver: "s3";
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+};
+
+type LocalStorageConfig = {
+  driver: "local";
+  root: string;
+};
+
+type StorageConfig = S3StorageConfig | LocalStorageConfig;
+
+function isPlaceholder(value: string) {
+  return /^(your[-_ ]|change[-_ ]?me$|replace[-_ ]?me$|example$|<.*>)/i.test(value);
+}
+
+function getS3StorageConfig(): S3StorageConfig {
   const endpoint = process.env.S3_ENDPOINT;
   const region = process.env.S3_REGION;
   const bucket = process.env.S3_BUCKET;
@@ -61,10 +84,7 @@ function getStorageConfig() {
       "Penyimpanan gambar belum dikonfigurasi. Lengkapi S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, dan S3_SECRET_ACCESS_KEY.",
     );
   }
-  if (
-    /^(your[-_ ]|change[-_ ]?me$|replace[-_ ]?me$|example$|<.*>)/i.test(accessKeyId) ||
-    /^(your[-_ ]|change[-_ ]?me$|replace[-_ ]?me$|example$|<.*>)/i.test(secretAccessKey)
-  ) {
+  if (isPlaceholder(accessKeyId) || isPlaceholder(secretAccessKey)) {
     throw new ApiError(
       503,
       "STORAGE_CREDENTIALS_PLACEHOLDER",
@@ -91,6 +111,7 @@ function getStorageConfig() {
   }
 
   return {
+    driver: "s3",
     endpoint: endpointUrl.toString(),
     region,
     bucket,
@@ -99,9 +120,56 @@ function getStorageConfig() {
   };
 }
 
-function getS3Client() {
+function getStorageConfig(): StorageConfig {
+  const requestedDriver = process.env.PRODUCT_IMAGE_STORAGE;
+  const isProduction = process.env.NODE_ENV === "production";
+
+  if (requestedDriver && requestedDriver !== "local" && requestedDriver !== "s3") {
+    throw new ApiError(
+      503,
+      "STORAGE_DRIVER_INVALID",
+      "PRODUCT_IMAGE_STORAGE hanya boleh bernilai local atau s3.",
+    );
+  }
+  if (requestedDriver === "local") {
+    if (isProduction) {
+      throw new ApiError(
+        503,
+        "LOCAL_STORAGE_NOT_ALLOWED",
+        "Penyimpanan lokal hanya tersedia untuk development. Gunakan S3 untuk production.",
+      );
+    }
+    return {
+      driver: "local",
+      root: resolve(process.cwd(), ".local-storage", "product-images"),
+    };
+  }
+  if (requestedDriver === "s3" || isProduction) {
+    return getS3StorageConfig();
+  }
+
+  const credentials = [
+    process.env.S3_ACCESS_KEY_ID,
+    process.env.S3_SECRET_ACCESS_KEY,
+  ].filter((value): value is string => Boolean(value));
+  if (credentials.some((value) => !isPlaceholder(value))) {
+    return getS3StorageConfig();
+  }
+
+  if (!localStorageNoticeLogged) {
+    console.info(
+      "S3 credentials are not configured; using local development storage for product images.",
+    );
+    localStorageNoticeLogged = true;
+  }
+  return {
+    driver: "local",
+    root: resolve(process.cwd(), ".local-storage", "product-images"),
+  };
+}
+
+function getS3Client(config: S3StorageConfig) {
   if (client) return client;
-  const config = getStorageConfig();
   client = new S3Client({
     endpoint: config.endpoint,
     region: config.region,
@@ -112,6 +180,47 @@ function getS3Client() {
     },
   });
   return client;
+}
+
+function assertValidObjectKey(objectKey: string) {
+  if (
+    !objectKey.startsWith("product-images/") ||
+    objectKey.includes("..") ||
+    objectKey.startsWith("/")
+  ) {
+    throw new ApiError(400, "INVALID_OBJECT_KEY", "Path gambar tidak valid.");
+  }
+}
+
+function getLocalImagePath(config: LocalStorageConfig, objectKey: string) {
+  assertValidObjectKey(objectKey);
+  const filePath = resolve(config.root, objectKey.slice("product-images/".length));
+  if (!filePath.startsWith(`${config.root}${sep}`)) {
+    throw new ApiError(400, "INVALID_OBJECT_KEY", "Path gambar tidak valid.");
+  }
+  return filePath;
+}
+
+function isMissingFile(error: unknown) {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "ENOENT"
+  );
+}
+
+function contentTypeFromObjectKey(objectKey: string) {
+  switch (extname(objectKey).toLowerCase()) {
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".png":
+      return "image/png";
+    case ".webp":
+      return "image/webp";
+    default:
+      return "application/octet-stream";
+  }
 }
 
 export function validateImageBytes(contentType: string, bytes: Uint8Array) {
@@ -140,8 +249,26 @@ export async function uploadProductImage(
   }
   const config = getStorageConfig();
   const objectKey = `product-images/${productId}/${randomUUID()}.${extension}`;
+  if (config.driver === "local") {
+    const filePath = getLocalImagePath(config, objectKey);
+    try {
+      await mkdir(dirname(filePath), { recursive: true });
+      await writeFile(filePath, bytes, { flag: "wx" });
+    } catch (error) {
+      console.error("Local product image write failed", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      throw new ApiError(
+        500,
+        "LOCAL_STORAGE_WRITE_FAILED",
+        "Gambar tidak dapat disimpan ke penyimpanan lokal.",
+      );
+    }
+    return objectKey;
+  }
+
   try {
-    await getS3Client().send(
+    await getS3Client(config).send(
       new PutObjectCommand({
         Bucket: config.bucket,
         Key: objectKey,
@@ -172,16 +299,32 @@ export function getProductImageUrl(
 }
 
 export async function getProductImageObject(objectKey: string) {
-  if (
-    !objectKey.startsWith("product-images/") ||
-    objectKey.includes("..") ||
-    objectKey.startsWith("/")
-  ) {
-    throw new ApiError(400, "INVALID_OBJECT_KEY", "Path gambar tidak valid.");
+  const config = getStorageConfig();
+  if (config.driver === "local") {
+    const filePath = getLocalImagePath(config, objectKey);
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(/*turbopackIgnore: true*/ filePath);
+    } catch (error) {
+      if (isMissingFile(error)) {
+        throw new ApiError(404, "IMAGE_NOT_FOUND", "File gambar tidak ditemukan.");
+      }
+      throw error;
+    }
+    return {
+      body: new globalThis.ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(bytes));
+          controller.close();
+        },
+      }),
+      contentType: contentTypeFromObjectKey(objectKey),
+    };
   }
-  const { bucket } = getStorageConfig();
-  const response = await getS3Client().send(
-    new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+
+  assertValidObjectKey(objectKey);
+  const response = await getS3Client(config).send(
+    new GetObjectCommand({ Bucket: config.bucket, Key: objectKey }),
   );
   if (!response.Body) {
     throw new ApiError(404, "IMAGE_NOT_FOUND", "File gambar tidak ditemukan.");
@@ -193,15 +336,19 @@ export async function getProductImageObject(objectKey: string) {
 }
 
 export async function deleteStorageObject(objectKey: string) {
-  if (
-    !objectKey.startsWith("product-images/") ||
-    objectKey.includes("..") ||
-    objectKey.startsWith("/")
-  ) {
-    throw new ApiError(400, "INVALID_OBJECT_KEY", "Path gambar tidak valid.");
+  const config = getStorageConfig();
+  if (config.driver === "local") {
+    const filePath = getLocalImagePath(config, objectKey);
+    try {
+      await unlink(filePath);
+    } catch (error) {
+      if (!isMissingFile(error)) throw error;
+    }
+    return;
   }
-  const { bucket } = getStorageConfig();
-  await getS3Client().send(
-    new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+
+  assertValidObjectKey(objectKey);
+  await getS3Client(config).send(
+    new DeleteObjectCommand({ Bucket: config.bucket, Key: objectKey }),
   );
 }

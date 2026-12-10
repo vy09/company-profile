@@ -10,6 +10,7 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { formatRupiah, type Product } from "../../data/data";
 import CatalogProductPhoto from "./CatalogProductPhoto";
+import { PRODUCT_CATALOG_CHANNEL } from "@/lib/product-catalog-events";
 import {
   Arrow,
   ProductIllustration,
@@ -28,6 +29,16 @@ const productViews: { id: ProductIllustrationView; label: string }[] = [
   { id: "angle", label: "Sisi unit" },
   { id: "detail", label: "Detail kisi" },
 ];
+const photoViewLabels: Record<number, string> = {
+  0: "Tampak depan",
+  1: "Tampak belakang",
+  2: "Detail produk",
+};
+
+function getPhotoViewLabel(sortOrder: number | undefined, index: number) {
+  if (sortOrder === undefined) return `Foto ${index + 1}`;
+  return photoViewLabels[sortOrder] ?? `Foto tambahan ${sortOrder - 2}`;
+}
 
 export default function CatalogSection({ onSelectProduct }: Props) {
   const [condition, setCondition] = useState("Semua");
@@ -38,12 +49,16 @@ export default function CatalogSection({ onSelectProduct }: Props) {
   const [catalogError, setCatalogError] = useState("");
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
+    let controller: AbortController | null = null;
 
     async function loadProductImages() {
+      controller?.abort();
+      const requestController = new AbortController();
+      controller = requestController;
       try {
         const response = await fetch("/api/products?pageSize=100", {
-          signal: controller.signal,
+          signal: requestController.signal,
           cache: "no-store",
         });
         const payload: unknown = await response.json();
@@ -51,21 +66,38 @@ export default function CatalogSection({ onSelectProduct }: Props) {
           throw new Error(readApiError(payload));
         }
 
-        setCatalogProducts(readProductItems(payload));
+        if (active) {
+          setCatalogProducts(readProductItems(payload));
+          setCatalogError("");
+          setCurrentPage(1);
+        }
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (requestController.signal.aborted || !active) return;
         setCatalogError(
           error instanceof Error
             ? `Katalog produk belum dapat dimuat: ${error.message}`
             : "Katalog produk belum dapat dimuat. Silakan coba lagi nanti.",
         );
       } finally {
-        if (!controller.signal.aborted) setLoadingProducts(false);
+        if (active && !requestController.signal.aborted) setLoadingProducts(false);
       }
     }
 
+    const channel =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel(PRODUCT_CATALOG_CHANNEL);
+    const refreshOnFocus = () => void loadProductImages();
+    channel?.addEventListener("message", refreshOnFocus);
+    window.addEventListener("focus", refreshOnFocus);
     void loadProductImages();
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller?.abort();
+      channel?.removeEventListener("message", refreshOnFocus);
+      channel?.close();
+      window.removeEventListener("focus", refreshOnFocus);
+    };
   }, []);
 
   const filteredProducts = catalogProducts.filter((product) => {
@@ -169,7 +201,7 @@ export default function CatalogSection({ onSelectProduct }: Props) {
                   transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <ProductGallery
-                    key={`${product.id ?? product.model}-${product.images?.length ?? 0}`}
+                    key={`${product.id ?? product.model}-${product.images?.map((image) => `${image.id}:${image.publicUrl}`).join("|") ?? ""}`}
                     product={product}
                   />
                   <div className="product-info">
@@ -315,7 +347,7 @@ function ProductGallery({ product }: { product: Product }) {
                 key={photo.id}
                 role="group"
                 aria-roledescription="slide"
-                aria-label={`Foto ${index + 1} dari ${photos.length}: ${photo.altText}`}
+                aria-label={`${getPhotoViewLabel(photo.sortOrder, index)}: ${photo.altText}`}
                 aria-hidden={activeView !== index}
               >
                 <CatalogProductPhoto
@@ -340,7 +372,7 @@ function ProductGallery({ product }: { product: Product }) {
       </div>
       <span className="product-gallery-label" aria-live="polite">
         {photos.length
-          ? `Foto ${activeView + 1} dari ${photos.length}`
+          ? `${getPhotoViewLabel(photos[activeView]?.sortOrder, activeView)} · ${activeView + 1} dari ${photos.length}`
           : productViews[activeView].label}
       </span>
       <button
@@ -365,7 +397,7 @@ function ProductGallery({ product }: { product: Product }) {
             className={`product-gallery-dot ${activeView === index ? "is-active" : ""}`}
             key={photos[index]?.id ?? productViews[index]?.id}
             type="button"
-            aria-label={`${photos.length ? `Foto ${index + 1}` : productViews[index].label} untuk ${product.name}`}
+            aria-label={`${photos.length ? getPhotoViewLabel(photos[index]?.sortOrder, index) : productViews[index].label} untuk ${product.name}`}
             aria-pressed={activeView === index}
             onClick={() => showView(index)}
           />

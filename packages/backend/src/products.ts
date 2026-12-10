@@ -52,7 +52,11 @@ export async function listPublicProducts(searchParams: URLSearchParams) {
   const [items, total] = await prisma.$transaction([
     prisma.product.findMany({
       where,
-      orderBy: [{ brand: "asc" }, { name: "asc" }],
+      orderBy: [
+        { updatedAt: "desc" },
+        { brand: "asc" },
+        { name: "asc" },
+      ],
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
       include: {
@@ -237,6 +241,24 @@ function metadataFromForm(
   };
 }
 
+const requiredImageViews = [
+  { sortOrder: 0, label: "tampak depan", field: "front" },
+  { sortOrder: 1, label: "tampak belakang", field: "back" },
+  { sortOrder: 2, label: "detail produk", field: "detail" },
+] as const;
+
+function getImageFile(form: FormData, field: string) {
+  const file = form.get(field);
+  if (!(file instanceof File)) {
+    throw new ApiError(
+      400,
+      "PRODUCT_IMAGE_REQUIRED",
+      `Foto ${requiredImageViews.find((view) => view.field === field)?.label ?? field} wajib diunggah.`,
+    );
+  }
+  return file;
+}
+
 async function scheduleCleanup(objectKey: string) {
   const prisma = getPrisma();
   return prisma.storageCleanupTask.upsert({
@@ -244,6 +266,81 @@ async function scheduleCleanup(objectKey: string) {
     create: { objectKey, lastError: "CLEANUP_PENDING" },
     update: { lastError: "CLEANUP_PENDING", nextAttempt: new Date() },
   });
+}
+
+export async function createProductWithImages(
+  input: unknown,
+  form: FormData,
+) {
+  const data = productCreateSchema.parse(input);
+  const images = await Promise.all(
+    requiredImageViews.map(async (view) => {
+      const file = getImageFile(form, view.field);
+      if (file.size < 1 || file.size > 5 * 1024 * 1024) {
+        throw new ApiError(
+          400,
+          "IMAGE_SIZE_INVALID",
+          `Ukuran foto ${view.label} harus lebih dari 0 dan maksimal 5 MB.`,
+        );
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const validated = validateImageBytes(file.type, bytes);
+      return {
+        ...view,
+        bytes,
+        ...validated,
+        altText: `${data.name} - ${view.label}`,
+        id: randomUUID(),
+      };
+    }),
+  );
+  const product = await createProduct(data);
+  const uploadedObjects: string[] = [];
+
+  try {
+    const records = [];
+    for (const image of images) {
+      const objectKey = await uploadProductImage(
+        product.id,
+        image.extension,
+        image.mimeType,
+        image.bytes,
+      );
+      uploadedObjects.push(objectKey);
+      records.push({
+        id: image.id,
+        productId: product.id,
+        objectKey,
+        publicUrl: getProductImageUrl(product.id, image.id, objectKey),
+        altText: image.altText,
+        sortOrder: image.sortOrder,
+        isPrimary: image.sortOrder === 0,
+      });
+    }
+
+    const prisma = getPrisma();
+    await prisma.$transaction(
+      records.map((record) =>
+        prisma.productImage.create({ data: record }),
+      ),
+    );
+    const savedProduct = await prisma.product.findUnique({
+      where: { id: product.id },
+      include: {
+        images: {
+          orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+        },
+      },
+    });
+    if (!savedProduct) {
+      throw new ApiError(404, "PRODUCT_NOT_FOUND", "Produk tidak ditemukan.");
+    }
+    return serializeProduct(savedProduct);
+  } catch (error) {
+    await Promise.all(uploadedObjects.map(scheduleCleanup));
+    await getPrisma().product.delete({ where: { id: product.id } });
+    throw error;
+  }
 }
 
 export async function listProductImages(productId: string) {
@@ -282,18 +379,35 @@ export async function createProductImage(productId: string, form: FormData) {
     sortOrder,
     isPrimary,
   });
+  if (metadata.sortOrder <= 2) {
+    const existingViewImage = await getPrisma().productImage.findFirst({
+      where: { productId, sortOrder: metadata.sortOrder },
+      select: { id: true },
+    });
+    if (existingViewImage) {
+      throw new ApiError(
+        409,
+        "PRODUCT_IMAGE_VIEW_EXISTS",
+        "Foto untuk tampilan tersebut sudah ada. Gunakan fitur ganti foto.",
+      );
+    }
+  }
   const objectKey = await uploadProductImage(productId, image.extension, image.mimeType, bytes);
   const imageId = randomUUID();
 
   try {
     const prisma = getPrisma();
     return await prisma.$transaction(async (transaction) => {
-      if (metadata.isPrimary) {
+      if (metadata.sortOrder === 0) {
         await transaction.productImage.updateMany({
           where: { productId },
           data: { isPrimary: false },
         });
       }
+      await transaction.product.update({
+        where: { id: productId },
+        data: { updatedAt: new Date() },
+      });
       return transaction.productImage.create({
         data: {
           id: imageId,
@@ -302,7 +416,7 @@ export async function createProductImage(productId: string, form: FormData) {
           publicUrl: getProductImageUrl(productId, imageId, objectKey),
           altText: metadata.altText,
           sortOrder: metadata.sortOrder,
-          isPrimary: metadata.isPrimary,
+          isPrimary: metadata.sortOrder === 0,
         },
       });
     });
@@ -332,6 +446,16 @@ export async function updateProductImage(
       isPrimary: current.isPrimary,
     }),
   );
+  if (
+    (current.sortOrder <= 2 && metadata.sortOrder !== current.sortOrder) ||
+    (current.sortOrder > 2 && metadata.sortOrder <= 2)
+  ) {
+    throw new ApiError(
+      400,
+      "PRODUCT_IMAGE_VIEW_IMMUTABLE",
+      "Urutan tiga foto wajib tidak dapat diubah. Ganti foto dari form edit produk.",
+    );
+  }
   let newObjectKey: string | null = null;
   let newPublicUrl = current.publicUrl;
 
@@ -349,7 +473,7 @@ export async function updateProductImage(
 
   try {
     const updated = await prisma.$transaction(async (transaction) => {
-      if (metadata.isPrimary) {
+      if (current.sortOrder === 0) {
         await transaction.productImage.updateMany({
           where: { productId, id: { not: imageId } },
           data: { isPrimary: false },
@@ -361,8 +485,15 @@ export async function updateProductImage(
           ...(newObjectKey ? { objectKey: newObjectKey, publicUrl: newPublicUrl } : {}),
           altText: metadata.altText,
           sortOrder: metadata.sortOrder,
-          isPrimary: metadata.isPrimary,
+          isPrimary:
+            current.sortOrder <= 2
+              ? current.sortOrder === 0
+              : false,
         },
+      });
+      await transaction.product.update({
+        where: { id: productId },
+        data: { updatedAt: new Date() },
       });
       if (newObjectKey) {
         await transaction.storageCleanupTask.upsert({
@@ -390,9 +521,16 @@ export async function deleteProductImage(productId: string, imageId: string) {
   const prisma = getPrisma();
   const image = await prisma.productImage.findFirst({
     where: { id: imageId, productId },
-    select: { id: true, objectKey: true },
+    select: { id: true, objectKey: true, sortOrder: true },
   });
   if (!image) throw new ApiError(404, "IMAGE_NOT_FOUND", "Gambar produk tidak ditemukan.");
+  if (image.sortOrder <= 2) {
+    throw new ApiError(
+      409,
+      "PRODUCT_IMAGE_REQUIRED",
+      "Foto tampak depan, belakang, dan detail wajib ada. Ganti fotonya dari form edit produk.",
+    );
+  }
 
   await prisma.$transaction([
     prisma.storageCleanupTask.upsert({
@@ -401,6 +539,10 @@ export async function deleteProductImage(productId: string, imageId: string) {
       update: { lastError: "CLEANUP_PENDING", nextAttempt: new Date() },
     }),
     prisma.productImage.delete({ where: { id: imageId } }),
+    prisma.product.update({
+      where: { id: productId },
+      data: { updatedAt: new Date() },
+    }),
   ]);
 
   return { deleted: true, cleanupPending: !(await processStorageCleanup(image.objectKey)) };
