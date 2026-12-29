@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   description:
     "Servis AC transparan, pilihan unit baru dan second, serta sewa pendingin acara di Jabodetabek.",
   icons: {
-    icon: "/dwi-teknik-logo.png",
+    icon: "/dwi-teknik-favicon.png",
   },
 };
 

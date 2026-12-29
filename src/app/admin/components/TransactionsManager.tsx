@@ -728,6 +728,7 @@ export function TransactionsManager() {
       {cancelTarget && (
         <AdminDialog
           title="Batalkan transaksi"
+          className={styles.cancelDialog}
           onClose={() => {
             if (!busyId) setCancelTarget(null);
           }}

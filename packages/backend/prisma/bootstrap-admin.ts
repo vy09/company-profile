@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import "./load-env";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -30,10 +31,14 @@ const accounts = [
     role: "admin",
   },
 ] as const;
+const resetExistingPasswords = process.argv.includes("--reset-password");
 
 for (const account of accounts) {
   if (account.password.length < 8) {
     throw new Error(`The password for ${account.role} must contain at least 8 characters.`);
+  }
+  if (account.password.length > 128) {
+    throw new Error(`The password for ${account.role} must contain at most 128 characters.`);
   }
 }
 
@@ -66,6 +71,7 @@ try {
       }),
     ],
   });
+  const authContext = await auth.$context;
 
   for (const account of accounts) {
     const existing = await prisma.user.findUnique({
@@ -78,6 +84,31 @@ try {
         where: { id: existing.id },
         data: { role: account.role },
       });
+      if (resetExistingPasswords) {
+        const password = await authContext.password.hash(account.password);
+        const credentialAccount = await prisma.account.findFirst({
+          where: { userId: existing.id, providerId: "credential" },
+          select: { id: true },
+        });
+        if (credentialAccount) {
+          await prisma.account.update({
+            where: { id: credentialAccount.id },
+            data: { password },
+          });
+        } else {
+          await prisma.account.create({
+            data: {
+              id: randomUUID(),
+              accountId: existing.id,
+              providerId: "credential",
+              userId: existing.id,
+              password,
+            },
+          });
+        }
+        console.info(`Reset password for ${account.role} account ${account.email}.`);
+        continue;
+      }
       console.info(`Updated role for ${account.role} account ${account.email}.`);
       continue;
     }

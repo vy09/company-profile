@@ -1744,13 +1744,17 @@
 }
 
 .dataTable th {
-  background: #f5f7f8;
+  background: #eaf4ef;
   padding: 11px 10px;
-  color: #74858c;
+  color: #46665b;
   font-size: 8px;
   font-weight: 750;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.dataTable tbody tr:hover {
+  background: #f4faf6;
 }
 
 .dataTable td {
@@ -1824,6 +1828,12 @@
   padding: 0;
   color: var(--admin-ink);
   box-shadow: 0 25px 80px rgba(13, 38, 43, 0.2);
+}
+
+.adminDialog.cancelDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
 }
 
 .adminDialog.productDialog {
@@ -2283,6 +2293,69 @@
     display: none;
   }
 
+  .tableScroll {
+    overflow: visible;
+  }
+
+  .dataTable {
+    display: block;
+    min-width: 0;
+  }
+
+  .dataTable thead {
+    display: none;
+  }
+
+  .dataTable tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .dataTable tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    border: 1px solid #edf1f2;
+    border-radius: 9px;
+    padding: 12px;
+  }
+
+  .dataTable td {
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: 4px;
+    border: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .dataTable td::before {
+    color: #74858c;
+    content: attr(data-label);
+    font-size: 8px;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .dataTable td:nth-child(1),
+  .dataTable td:nth-child(2),
+  .dataTable td:nth-child(3),
+  .dataTable td:nth-child(6) {
+    grid-column: 1 / -1;
+  }
+
+  .dataTable td strong {
+    max-width: 100%;
+    line-height: 1.4;
+  }
+
+  .dataTable td small {
+    line-height: 1.4;
+  }
+
   .inquiryItem {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 7px 10px;
@@ -2383,6 +2456,11 @@
     border-radius: 12px;
   }
 
+  .adminDialog.cancelDialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+
   .adminDialog.productDialog {
     width: calc(100vw - 20px);
     max-height: calc(100dvh - 20px);
@@ -2437,6 +2515,25 @@
 
   .dialogActions > button {
     flex: 1;
+  }
+
+  .pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .pagination > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cancelDialog .dialogActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cancelDialog .dialogActions > button {
+    width: 100%;
   }
 
   .inquiryDetailHeading {

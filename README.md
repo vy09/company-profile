@@ -43,6 +43,7 @@ Backend logic lives in the `@dwi-teknik/backend` npm workspace. The frontend sta
    Prisma derives the shadow database name by appending `_web` to the database name in `DATABASE_URL`. Set `WEB_DATABASE_URL` in `.env` only if you need to override that URL. The shadow database is reset by `prisma migrate dev`; do not use a database that contains application data.
 
 2. Copy `.env.example` to `.env` and set the values for your environment. Do not commit `.env`.
+   Next.js production runs load `.env.production` before `.env`; if using `npm start`, update `DATABASE_URL` in the production environment file and restart the server after changes. Development runs can use `.env` or the higher-priority development/local variants.
 3. Install dependencies and initialize the schema:
 
    ```powershell
@@ -76,7 +77,7 @@ catalog prices/capacity, and positive transaction amounts. API validation
 remains authoritative for user-friendly errors. The initial migration is kept
 immutable after deployment; later changes are additive migrations.
 
-   This creates both accounts, or updates the roles of existing accounts with matching email addresses without changing their passwords. Use different email addresses and passwords. Remove the bootstrap passwords from the environment after it succeeds. Better Auth handles password hashing; public sign-up is disabled in the application.
+   This creates both accounts, or updates the roles of existing accounts with matching email addresses without changing their passwords. To explicitly replace the passwords of existing accounts with the values in `.env`, run `npm run db:bootstrap-admin --workspace=@dwi-teknik/backend -- --reset-password`. Use different email addresses and passwords. Remove the bootstrap passwords from the environment after it succeeds. Better Auth handles password hashing; public sign-up is disabled in the application.
 5. Start the website with `npm run dev`; its `predev` hook regenerates Prisma Client from the current schema. In production, apply committed migrations with `npm run db:deploy`, then seed only if the initial service/product records are needed.
 
 The seed imports the existing static service and product catalog by slug/SKU, creating missing records without overwriting products already managed in the dashboard. It does not import estimated prices as transactions. Product image files are stored in the private object bucket and streamed through an endpoint that checks the product is active.
