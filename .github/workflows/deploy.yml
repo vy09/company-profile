@@ -1,0 +1,87 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Run tests
+        run: npm run test
+
+  deploy:
+    name: Deploy to VPS
+    needs: verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: APP_DIR
+          script: |
+            set -e
+
+            # Muat PATH untuk Node/NVM/PM2 pada sesi non-interaktif
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+            [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+
+            cd "$APP_DIR"
+
+            echo "==> Pulling latest code from master..."
+            git fetch origin master
+            git reset --hard origin/master
+
+            echo "==> Installing dependencies..."
+            npm ci
+
+            echo "==> Generating Prisma client & running migrations..."
+            npm run db:generate
+            npm run db:deploy
+
+            echo "==> Building Next.js app..."
+            npm run build
+
+            echo "==> Restarting application..."
+            if command -v pm2 >/dev/null 2>&1; then
+              pm2 reload dwi-nextjs --update-env || pm2 restart dwi-nextjs --update-env
+            else
+              echo "PM2 tidak ditemukan. Jika pakai systemd, ganti baris ini dengan: sudo systemctl restart <nama-service>"
+              exit 1
+            fi
+
+            echo "==> Deploy selesai!"
+        env:
+          APP_DIR: ${{ secrets.VPS_APP_DIR }}
