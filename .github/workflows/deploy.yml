@@ -66,6 +66,13 @@ jobs:
             git fetch origin master
             git reset --hard origin/master
 
+            echo "==> Loading environment variables..."
+            set -a
+            [ -f .env ] && . ./.env
+            [ -f .env.local ] && . ./.env.local
+            [ -f .env.production ] && . ./.env.production
+            set +a
+
             echo "==> Installing dependencies..."
             npm ci
 
