@@ -1,147 +1,282 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Getting Started
+# ❄️ Dwi Teknik — Company Profile, Katalog AC & Sistem Operasional
 
-First, run the development server:
+**Platform web resmi Dwi Teknik (`https://dwiteknik.com`)** untuk layanan servis AC, penjualan unit baru & second bergaransi, sewa pendingin acara di Jabodetabek, serta dashboard manajemen internal (inquiry, katalog, galeri foto, dan pembukuan transaksi).
 
+![Next.js](https://img.shields.io/badge/Next.js-16.4.6-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-19.3.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-7.10.1-2D3748?style=for-the-badge&logo=prisma&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.0%2B-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+
+</div>
+
+---
+
+## 📑 Daftar Isi
+
+- [✨ Fitur Utama](#-fitur-utama)
+- [🛠️ Teknologi yang Digunakan](#️-teknologi-yang-digunakan)
+- [📋 Prasyarat Instalasi](#-prasyarat-instalasi)
+- [🚀 Instalasi & Penggunaan Lokal](#-instalasi--penggunaan-lokal)
+- [🔐 Konfigurasi Environment Variables](#-konfigurasi-environment-variables)
+- [📁 Susunan Project](#-susunan-project)
+- [🧩 Penjelasan Modul, Tampilan & Alur Logika](#-penjelasan-modul-tampilan--alur-logika)
+- [🔌 Referensi API](#-referensi-api)
+- [🧪 Pengujian & Kualitas Kode](#-pengujian--kualitas-kode)
+- [⚙️ Deployment & CI/CD (GitHub Actions + VPS)](#️-deployment--cicd-github-actions--vps)
+
+---
+
+## ✨ Fitur Utama
+
+### 🌐 Website Publik (`https://dwiteknik.com`)
+- **🏠 Company Profile & Layanan AC:** Informasi transparan untuk Cuci AC, Perbaikan AC, Bongkar & Pasang, Isi Freon, dan Perawatan Berkala lengkap dengan estimasi biaya awal.
+- **🛒 Katalog Unit AC Baru & Second:** Daftar produk dinamis dari database dengan filter kondisi, kapasitas, spesifikasi, serta galeri foto produk (tampak depan, belakang, dan detail).
+- **🎪 Sewa Pendingin Acara:** Kalkulator estimasi kebutuhan pendingin (dalam ruang / luar ruang) dan pemesanan sewa standing AC untuk event.
+- **💬 Form Estimasi & Integrasi WhatsApp:** Pengunjung dapat mengirim permintaan layanan/produk/sewa yang tersimpan ke database (dilengkapi *rate limiting*) sekaligus langsung terhubung ke WhatsApp bisnis.
+- **🔍 SEO & Structured Data:** Dilengkapi `sitemap.xml`, `robots.txt`, metadata OpenGraph/Twitter Card, dan JSON-LD `HVACBusiness` + `OfferCatalog`.
+
+### 🛡️ Dashboard Admin Internal (`/admin`)
+- **🔑 Autentikasi & RBAC:** Login aman dengan Better Auth untuk peran `admin` dan `super_admin` (halaman `/admin/*` dilindungi sesi server-side dan diblokir dari indeks mesin pencari).
+- **📥 Manajemen Inquiry (`/admin/inquiries`):** Pencarian, filter, pembaruan status, dan catatan internal untuk setiap permintaan servis, pembelian unit, maupun sewa acara.
+- **📦 Manajemen Katalog & Foto (`/admin/products`):** Tambah/ubah/hapus produk AC, ketersediaan stok, serta upload & kelola 3 foto wajib (depan, belakang, detail) ke Object Storage (S3/lokal).
+- **💰 Pembukuan & Revenue (`/admin/transactions`):** Pencatatan pemasukan jasa/produk, pembelian unit/sparepart, serta biaya operasional dengan presisi `BigInt`. Ringkasan saldo bersih (*net balance*) khusus ditampilkan untuk `super_admin`.
+
+---
+
+## 🛠️ Teknologi yang Digunakan
+
+| Lapisan | Teknologi |
+| :--- | :--- |
+| **Framework & UI** | Next.js `16.4.6` (App Router + Turbopack), React `19.3`, TypeScript `5`, Tailwind CSS `4.3`, Framer Motion, Lucide React |
+| **Backend & Workspace** | `@dwi-teknik/backend` (npm workspace), Next.js Route Handlers (`/api/*`), Zod `4.6` |
+| **Database & ORM** | MySQL `8.0.16+` / MariaDB `10.2.1+`, Prisma `7.10.1` (`@prisma/adapter-mariadb`) |
+| **Autentikasi** | Better Auth `1.7.28` + `@better-auth/prisma-adapter` |
+| **Object Storage** | AWS SDK S3 (`@aws-sdk/client-s3`) untuk bucket privat S3/MinIO (production) & penyimpanan lokal (development) |
+| **Testing & Linting** | Vitest `4.1`, ESLint `9` (`eslint-config-next`) |
+| **Infrastruktur & CI/CD** | GitHub Actions, VPS AlmaLinux 8, Nginx (HTTPS + Security Headers + Certbot), PM2 |
+
+---
+
+## 📋 Prasyarat Instalasi
+
+Pastikan perangkat/server Anda sudah memiliki:
+- **Node.js** `v20+` dan **npm** `v10+`
+- **MySQL** `8.0.16+` atau **MariaDB** `10.2.1+`
+- **Object Storage S3-compatible** (seperti AWS S3 / MinIO) jika menjalankan mode **production** (mode development dapat memakai `PRODUCT_IMAGE_STORAGE="local"`).
+
+---
+
+## 🚀 Instalasi & Penggunaan Lokal
+
+### 1. Clone Repository
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/vy09/company-profile.git
+cd company-profile
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Siapkan Database MySQL & Shadow Database
+Buat database utama dan database shadow (`_web`) dengan collation `utf8mb4_unicode_ci` agar pencarian inquiry tetap *case-insensitive*:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sql
+CREATE DATABASE dwi_teknik CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE dwi_teknik_web CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+-- Berikan hak akses standar ke database utama dan hak migrasi ke shadow database
+GRANT ALL PRIVILEGES ON dwi_teknik.* TO 'APP_USER'@'localhost';
+GRANT CREATE, ALTER, DROP, INDEX, REFERENCES ON dwi_teknik_web.* TO 'APP_USER'@'localhost';
+FLUSH PRIVILEGES;
+```
 
-## Backend MVP
+### 3. Salin & Sesuaikan `.env`
+```bash
+cp .env.example .env
+```
+Isi variabel di `.env` sesuai konfigurasi lokal Anda (lihat tabel [Environment Variables](#-konfigurasi-environment-variables)).
 
-Backend logic lives in the `@dwi-teknik/backend` npm workspace. The frontend stays in the root Next.js app and calls same-origin Route Handlers under `/api`; no separate CORS-enabled API server is needed.
+> **Catatan:** Pada mode production (`npm start`), Next.js memuat `.env.production` sebelum `.env`.
 
-### Setup
+### 4. Install Dependencies & Inisialisasi Database
+```bash
+npm install
+npm run db:generate
+npm run db:migrate
+npm run db:seed
+```
+- `db:seed` mengimpor data awal layanan dan katalog AC berdasarkan slug/SKU tanpa menimpa produk yang sudah dikelola di dashboard.
 
-1. Provide MySQL 8.0.16+ (or MariaDB 10.2.1+). Product images use local private storage during development by default; production requires a private S3-compatible bucket (for example, S3 or MinIO). The local development server used for verification is MariaDB 10.4.32. Create the application database with a case-insensitive UTF-8 collation so inquiry search remains case-insensitive:
+### 5. Buat Akun Admin Awal (Bootstrap)
+Isi variabel `BOOTSTRAP_SUPER_ADMIN_*` dan `BOOTSTRAP_ADMIN_*` di `.env` (password minimal 8 karakter dan berbeda untuk masing-masing akun), lalu jalankan:
+```bash
+npm run db:bootstrap-admin
+```
+*(Untuk mereset password akun yang sudah ada, jalankan `npm run db:bootstrap-admin --workspace=@dwi-teknik/backend -- --reset-password`. Hapus nilai bootstrap password dari `.env` setelah selesai).*
 
-   ```sql
-   CREATE DATABASE dwi_teknik CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-   CREATE DATABASE dwi_teknik_web CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-   ```
+### 6. Jalankan Server Development
+```bash
+npm run dev
+```
+- Website publik: `http://localhost:3000`
+- Login admin: `http://localhost:3000/admin/login`
 
-   Grant the application user its normal privileges on `dwi_teknik` and only migration privileges on the dedicated shadow database. Replace `APP_USER` and `APP_HOST` with the exact MySQL account used by `DATABASE_URL`:
+---
 
-   ```sql
-   GRANT CREATE, ALTER, DROP, INDEX, REFERENCES
-     ON dwi_teknik_web.* TO 'APP_USER'@'APP_HOST';
-   ```
+## 🔐 Konfigurasi Environment Variables
 
-   Prisma derives the shadow database name by appending `_web` to the database name in `DATABASE_URL`. Set `WEB_DATABASE_URL` in `.env` only if you need to override that URL. The shadow database is reset by `prisma migrate dev`; do not use a database that contains application data.
+| Variabel | Keterangan |
+| :--- | :--- |
+| `DATABASE_URL` | Connection string MySQL untuk Prisma, contoh: `mysql://USER:PASSWORD@localhost:3306/dwi_teknik` |
+| `WEB_DATABASE_URL` | *(Opsional)* Override URL shadow database jika berbeda dari `<db>_web` |
+| `BETTER_AUTH_URL` | URL kanonik aplikasi, contoh: `https://dwiteknik.com` |
+| `BETTER_AUTH_SECRET` | Secret acak untuk Better Auth (minimal 32 karakter) |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | Daftar origin browser yang diizinkan, dipisahkan koma |
+| `NEXT_PUBLIC_WHATSAPP_NUMBER` | Nomor WhatsApp bisnis yang tampil di website (contoh: `+62 896-6948-5772`) |
+| `NEXT_PUBLIC_WHATSAPP_URL` | Tautan `https://wa.me/<nomor>` yang cocok dengan `NEXT_PUBLIC_WHATSAPP_NUMBER` |
+| `PRODUCT_IMAGE_STORAGE` | `local` (khusus development, tersimpan di `.local-storage/product-images`) atau `s3` (wajib untuk production) |
+| `S3_ENDPOINT` | URL endpoint S3 / MinIO |
+| `S3_REGION` | Region object storage |
+| `S3_BUCKET` | Nama bucket privat untuk foto produk |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Kredensial akses S3 |
+| `BOOTSTRAP_SUPER_ADMIN_*` | `NAME`, `EMAIL`, `PASSWORD` untuk bootstrap akun `super_admin` |
+| `BOOTSTRAP_ADMIN_*` | `NAME`, `EMAIL`, `PASSWORD` untuk bootstrap akun `admin` |
 
-2. Copy `.env.example` to `.env` and set the values for your environment. Do not commit `.env`.
-   Next.js production runs load `.env.production` before `.env`; if using `npm start`, update `DATABASE_URL` in the production environment file and restart the server after changes. Development runs can use `.env` or the higher-priority development/local variants.
-3. Install dependencies and initialize the schema:
+---
 
-   ```powershell
-   npm install
-   npm run db:generate
-   npm run db:migrate
-   npm run db:seed
-   ```
+## 📁 Susunan Project
 
-4. Set separate email, password (at least 8 characters), and name values for `BOOTSTRAP_SUPER_ADMIN_*` and `BOOTSTRAP_ADMIN_*` in `.env`, then run:
+```text
+company-profile/
+├── .github/
+│   └── workflows/
+│       └── deploy.yml                # Pipeline CI/CD GitHub Actions ke VPS
+├── packages/
+│   └── backend/                      # Workspace @dwi-teknik/backend
+│       ├── prisma/
+│       │   ├── schema.prisma         # Skema MySQL (Auth, Produk, Gambar, Inquiry, Transaksi)
+│       │   ├── migrations/           # Riwayat migrasi MySQL
+│       │   ├── load-env.ts           # Loader .env untuk Prisma CLI
+│       │   ├── seed.ts               # Seeder awal layanan & katalog AC
+│       │   └── bootstrap-admin.ts    # Script pembuatan akun admin/super_admin
+│       ├── prisma7.config.ts         # Konfigurasi Prisma 7
+│       └── src/                      # Domain logic & validasi backend
+│           ├── client.ts             # PrismaClient singleton + MariaDB adapter
+│           ├── inquiries.ts          # Logika pembuatan, filter & update inquiry
+│           ├── products.ts           # Logika katalog AC & validasi galeri
+│           ├── transactions.ts       # Pencatatan transaksi & kalkulasi revenue
+│           ├── storage.ts            # Adapter S3 & local storage + cleanup task
+│           ├── schemas.ts            # Skema validasi Zod
+│           ├── rate-limit.ts         # Rate limiter API publik
+│           └── *.test.ts             # Unit test backend (Vitest)
+├── public/                           # Aset statis (logo, favicon, foto hero & proyek)
+├── src/
+│   ├── lib/                          # Utilitas aplikasi Next.js
+│   │   ├── auth.ts / auth-client.ts  # Konfigurasi Better Auth server & client
+│   │   ├── admin-session.ts          # Penjaga sesi & otorisasi halaman admin
+│   │   ├── admin-roles.ts            # Definisi hak akses admin vs super_admin
+│   │   ├── admin-api.ts              # Helper fetch API dashboard
+│   │   └── seo.ts                    # Konstanta metadata & URL kanonik SEO
+│   └── app/
+│       ├── layout.tsx                # Root layout, font & metadata global SEO
+│       ├── page.tsx                  # Entry point publik + JSON-LD HVACBusiness
+│       ├── robots.ts                 # Generator /robots.txt
+│       ├── sitemap.ts                # Generator /sitemap.xml
+│       ├── data/data.ts              # Data layanan, kota, dan helper WhatsApp
+│       ├── component/
+│       │   ├── layout/               # Header, Footer, HomePage, Logo, Floating WA
+│       │   └── sections/             # Hero, Services, Catalog, Rental, Results, Reviews, Contact, QuickDialog
+│       ├── admin/                    # Modul dashboard internal (noindex)
+│       │   ├── layout.tsx            # Metadata noindex untuk seluruh /admin/*
+│       │   ├── login/page.tsx        # Halaman login admin
+│       │   ├── (dashboard)/          # Overview, Inquiries, Products, Transactions
+│       │   └── components/           # Komponen manajer dashboard & dialog
+│       └── api/                      # Route Handlers (Auth, Public & Admin API)
+├── next.config.ts                    # Konfigurasi Next.js (Turbopack CSS & transpilePackages)
+└── package.json                      # Root scripts & konfigurasi npm workspaces
+```
 
-   ```powershell
-   npm run db:bootstrap-admin
-   ```
+---
 
-### Database model
+## 🧩 Penjelasan Modul, Tampilan & Alur Logika
 
-The Prisma schema is the source of truth for the Better Auth tables (`User`,
-`Session`, `Account`, `Verification`), seeded service and product catalog,
-product images, the three inquiry types, operational transactions, rate-limit
-buckets, and deferred object-storage cleanup tasks. Inquiries preserve a
-product-name snapshot and use nullable type-specific columns; transaction
-amounts are stored as `BIGINT` and summarized on the server. Transaction
-categories distinguish service and product income from AC purchases, spare-part
-purchases, and store operating expenses. Product images reference object
-storage by key rather than storing binary data in MySQL.
+### 1. Tampilan Publik (`src/app/component/`)
+- **Navigasi & Interaksi (`HomePage.tsx`):** Menggunakan `IntersectionObserver` untuk menyorot bagian aktif di navbar (`#beranda`, `#layanan`, `#jual-ac`, `#sewa-acara`, `#hasil-kerja`, `#ulasan`) serta mengelola modal detail layanan, produk, dan kalkulator sewa acara (`QuickDialog.tsx`).
+- **Alur Inquiry Pelanggan:** Saat pengguna mengisi form *"Minta estimasi & jadwal"*, data dikirim ke `POST /api/inquiries`. Server membuang nilai estimasi harga dari sisi klien (agar tidak dimanipulasi), menyimpan inquiry ke MySQL dengan status awal, dan tetap menyediakan tombol *handoff* ke WhatsApp.
 
-The follow-up MySQL migration tightens request-aligned column widths, adds
-dashboard query indexes and database checks for inquiry shape, image metadata,
-catalog prices/capacity, and positive transaction amounts. API validation
-remains authoritative for user-friendly errors. The initial migration is kept
-immutable after deployment; later changes are additive migrations.
+### 2. Manajemen Katalog & Gambar Produk (`products.ts` & `storage.ts`)
+- Setiap pembuatan produk baru mewajibkan **3 foto** (`JPEG`, `PNG`, atau `WebP`, maksimal `5 MB` per file):
+  - `sortOrder 0`: Tampak depan (foto utama).
+  - `sortOrder 1`: Tampak belakang.
+  - `sortOrder 2`: Detail produk.
+- Pada mode production, gambar disimpan di **bucket S3 privat** dan di-stream melalui `GET /api/products/:id/images/:imageId` yang memvalidasi status aktif produk sebelum mengirimkan byte gambar.
+- Penghapusan produk tetap mempertahankan histori inquiry/transaksi terkait (relasi produk dilepas) dan menjadwalkan penghapusan file gambar di storage secara aman (`storage-cleanup`).
 
-   This creates both accounts, or updates the roles of existing accounts with matching email addresses without changing their passwords. To explicitly replace the passwords of existing accounts with the values in `.env`, run `npm run db:bootstrap-admin --workspace=@dwi-teknik/backend -- --reset-password`. Use different email addresses and passwords. Remove the bootstrap passwords from the environment after it succeeds. Better Auth handles password hashing; public sign-up is disabled in the application.
-5. Start the website with `npm run dev`; its `predev` hook regenerates Prisma Client from the current schema. In production, apply committed migrations with `npm run db:deploy`, then seed only if the initial service/product records are needed.
+### 3. Transaksi & Pembukuan (`transactions.ts`)
+- Menyimpan nominal rupiah sebagai **`BigInt`** di MySQL dan menserialisasikannya sebagai `string` di API agar presisi tetap terjaga.
+- Kategori dibedakan antara pemasukan (servis & penjualan unit) dan pengeluaran (pembelian AC, sparepart, operasional toko).
+- Transaksi yang dibatalkan (`cancelled`) otomatis dikecualikan dari perhitungan total pendapatan.
+- Pemilih inquiry pada form transaksi otomatis menyaring inquiry yang sudah selesai, dibatalkan, atau sudah memiliki transaksi lunas.
 
-The seed imports the existing static service and product catalog by slug/SKU, creating missing records without overwriting products already managed in the dashboard. It does not import estimated prices as transactions. Product image files are stored in the private object bucket and streamed through an endpoint that checks the product is active.
+### 4. SEO & Visibilitas Mesin Pencari
+- **`src/app/layout.tsx` & `src/lib/seo.ts`:** Mengatur `metadataBase` ke `https://dwiteknik.com`, canonical URL, OpenGraph (`id_ID`), dan Twitter Card.
+- **`src/app/page.tsx`:** Menyisipkan JSON-LD **`HVACBusiness`** (nama bisnis, kontak WA, email, jam operasional `07.00–21.00`, area layanan Jakarta–Bekasi, serta `OfferCatalog`).
+- **`robots.ts` & `admin/layout.tsx`:** Memblokir crawling `/admin/` dan `/api/` serta menyematkan `noindex, nofollow` di seluruh rute admin.
 
-### Environment variables
+---
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | MySQL connection string used by Prisma, e.g. `mysql://USER:PASSWORD@localhost:3306/dwi_teknik` |
-| `BETTER_AUTH_URL` | Canonical application URL |
-| `BETTER_AUTH_SECRET` | Random Better Auth secret (at least 32 characters) |
-| `BETTER_AUTH_TRUSTED_ORIGINS` | Comma-separated allowed browser origins |
-| `NEXT_PUBLIC_WHATSAPP_NUMBER` | Formatted business WhatsApp number shown in the public contact details |
-| `NEXT_PUBLIC_WHATSAPP_URL` | Matching `https://wa.me/<digits>` business contact link |
-| `S3_ENDPOINT` | S3-compatible endpoint URL |
-| `S3_REGION` | Storage region |
-| `S3_BUCKET` | Private bucket used for product images |
-| `PRODUCT_IMAGE_STORAGE` | `local` for development-only filesystem storage, or `s3`; production requires S3 |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Object storage credentials |
-| `BOOTSTRAP_SUPER_ADMIN_EMAIL` / `BOOTSTRAP_SUPER_ADMIN_PASSWORD` / `BOOTSTRAP_SUPER_ADMIN_NAME` | Super admin bootstrap values |
-| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` / `BOOTSTRAP_ADMIN_NAME` | Restricted admin bootstrap values |
+## 🔌 Referensi API
 
-### API
+Semua endpoint JSON menggunakan format respons seragam:
+- **Sukses:** `{ "data": ..., "error": null }`
+- **Gagal:** `{ "data": null, "error": { "code": "...", "message": "..." } }`
 
-All JSON responses use `{ "data": ..., "error": null }` on success and `{ "data": null, "error": { "code": "...", "message": "..." } }` on failure. Admin routes require a Better Auth session with either the `admin` or `super_admin` role. Both roles can manage all inquiries and transaction categories and view the full revenue and expense breakdown; only `super_admin` receives the net balance. The transaction inquiry selector excludes completed/cancelled inquiries and inquiries with a paid transaction. Deleting an inquiry preserves related transactions but clears their inquiry link. Image streaming responses return the image bytes directly.
+| Method | Endpoint | Akses | Fungsi |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/inquiries` | Publik (*rate-limited*) | Menyimpan inquiry servis, pembelian unit, atau sewa acara |
+| `GET` | `/api/products` | Publik | Mengambil daftar produk aktif beserta metadata fotonya |
+| `GET` | `/api/products/:id/images/:imageId` | Publik (produk aktif) | Streaming byte gambar produk dari private storage |
+| `GET`, `POST` | `/api/auth/*` | Better Auth | Endpoint login dan manajemen sesi admin |
+| `GET`, `POST` | `/api/admin/products` | Admin | Melihat seluruh katalog atau membuat produk baru |
+| `PATCH`, `DELETE` | `/api/admin/products/:id` | Admin | Mengedit atau menghapus produk dan menjadwalkan cleanup gambar |
+| `GET`, `POST` | `/api/admin/products/:id/images` | Admin | Melihat atau mengunggah foto produk |
+| `PATCH`, `DELETE` | `/api/admin/products/:id/images/:imageId` | Admin | Mengganti metadata/foto atau menghapus foto produk |
+| `GET` | `/api/admin/inquiries` | Admin | Cari/filter inquiry (`transactionOptions=true` untuk opsi transaksi) |
+| `PATCH`, `DELETE` | `/api/admin/inquiries/:id` | Admin | Ubah status/catatan internal atau hapus inquiry |
+| `GET`, `POST` | `/api/admin/transactions` | Admin | Catat atau filter pemasukan, pembelian, dan pengeluaran |
+| `PATCH` | `/api/admin/transactions/:id` | Admin | Edit atau batalkan transaksi |
+| `GET` | `/api/admin/revenue` | Admin | Ringkasan pemasukan & pengeluaran (`super_admin` menerima *net balance*) |
+| `POST` | `/api/admin/storage-cleanup` | Admin | Menjalankan ulang task penghapusan objek storage yang tertunda |
 
-| Method | Endpoint | Access | Purpose |
-| --- | --- | --- | --- |
-| `POST` | `/api/inquiries` | Public, rate-limited | Store service, product, or rental inquiry; client price fields are discarded |
-| `GET` | `/api/products` | Public | List active products and their active image metadata |
-| `GET`, `POST` | `/api/admin/products` | Admin | List every catalog product or create a product |
-| `PATCH`, `DELETE` | `/api/admin/products/:id` | Admin | Edit or permanently remove a product and queue its image cleanup |
-| `GET` | `/api/admin/inquiries` | Admin | Search/filter all inquiries; `transactionOptions=true` returns only inquiries eligible for new transactions |
-| `PATCH`, `DELETE` | `/api/admin/inquiries/:id` | Admin | Update status/internal note or delete an inquiry |
-| `GET`, `POST` | `/api/admin/products/:id/images` | Admin | List or upload product images |
-| `PATCH`, `DELETE` | `/api/admin/products/:id/images/:imageId` | Admin | Replace/update metadata or delete an image |
-| `GET` | `/api/products/:id/images/:imageId` | Public, active products only | Stream a validated image from private object storage |
-| `POST`, `GET` | `/api/admin/transactions` | Admin | Record or filter income, purchases, and store operating expenses |
-| `PATCH` | `/api/admin/transactions/:id` | Admin | Update or cancel a transaction |
-| `GET` | `/api/admin/revenue` | Admin | Calculate income, expenses, and net totals from non-cancelled transactions |
-| `POST` | `/api/admin/storage-cleanup` | Admin | Retry pending object deletion tasks |
-| `GET`, `POST` | `/api/auth/*` | Better Auth | Admin sign-in and session endpoints |
+---
 
-The existing service form saves an inquiry record without including its client-calculated estimate, then keeps the existing WhatsApp handoff available. That estimate is not a transaction or revenue item. Transactions store integer rupiah values as `BigInt`; API amounts are serialized as strings to preserve precision.
+## 🧪 Pengujian & Kualitas Kode
 
-Product creation requires three JPEG, PNG, or WebP images (up to 5 MB each): front, back, and product detail. They are stored at image sort orders 0, 1, and 2, respectively; the front view is the primary image. Existing products can replace any view from the edit form, and cannot delete the required three views. Local development images are stored under `.local-storage/product-images`; this directory is ignored by git and is not appropriate for production. Production image access remains gated by the active-product image endpoint and private bucket.
+```bash
+# Menjalankan ESLint
+npm run lint
 
-The committed Prisma migrations define a fresh MySQL schema; changing providers does not copy existing PostgreSQL rows. If the previous PostgreSQL database contains records that must be retained, export and transform those records for MySQL before switching the application. Do not point the initial MySQL migration at a PostgreSQL URL or reuse the old PostgreSQL migration history.
+# Menjalankan seluruh unit test (Vitest)
+npm run test
+```
 
-### Admin dashboard
+---
 
-Sign in at `/admin/login` with the bootstrapped account for your role. The protected dashboard is available at `/admin`, with dedicated inquiry, catalog product/image, and transaction modules at `/admin/inquiries`, `/admin/products`, and `/admin/transactions`. Admins can add/edit a product's brand, series, title, condition, specifications, customer-facing details, price, and availability, as well as manage its gallery. Product deletion retains inquiry and transaction records while removing their product relation and cleaning up stored images. Dashboard routes check the server-side session and role; API routes enforce authorization and data limits independently. Revenue summaries are scoped to the signed-in role, and cancelled transactions are excluded from totals.
+## ⚙️ Deployment & CI/CD (GitHub Actions + VPS)
 
-## Learn More
+Project ini sudah dilengkapi pipeline otomatis di [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) yang berjalan pada setiap `push` ke branch `master` (atau *manual dispatch*):
 
-To learn more about Next.js, take a look at the following resources:
+1. **Job `verify` (`ubuntu-latest`):** Menjalankan `npm ci`, `npm run db:generate`, `npm run lint`, dan `npm run test`.
+2. **Job `deploy` (`ubuntu-latest` → VPS AlmaLinux 8):**
+   - Mem-build aplikasi Next.js (Turbopack) di runner Ubuntu agar kompatibel dan hemat RAM VPS.
+   - SSH ke VPS untuk `git fetch & reset`, `npm ci --include=dev`, memuat `.env.production`, lalu menjalankan `npm run db:generate` dan `npm run db:deploy`.
+   - Mengunggah hasil build `.next` ke VPS dan me-restart proses PM2 (`dwi-nextjs`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### GitHub Secrets yang Dibutuhkan
+Atur di **Settings → Secrets and variables → Actions**:
+- `VPS_HOST` — Alamat IP VPS
+- `VPS_USER` — User SSH pemilik aplikasi (contoh: `deploy`)
+- `VPS_SSH_KEY` — Private key SSH untuk autentikasi GitHub Actions
+- `VPS_APP_DIR` — Path direktori aplikasi di VPS (contoh: `/home/deploy/app`)
+- `VPS_PORT` — *(Opsional)* Port SSH VPS (default `22`)
