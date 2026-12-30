@@ -14,6 +14,8 @@ jobs:
   verify:
     name: Lint & Test
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/dwi_teknik
 
     steps:
       - name: Checkout repository
