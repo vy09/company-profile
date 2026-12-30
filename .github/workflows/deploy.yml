@@ -80,8 +80,8 @@ jobs:
             npm run db:generate
             npm run db:deploy
 
-            echo "==> Building Next.js app..."
-            npm run build
+            echo "==> Building Next.js app (Webpack mode for AlmaLinux 8 GLIBC 2.28)..."
+            npm run build -- --webpack
 
             echo "==> Restarting application..."
             if command -v pm2 >/dev/null 2>&1; then
