@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/seo";
 import "./globals.css";
 
 const jakartaSans = Plus_Jakarta_Sans({
@@ -8,9 +14,60 @@ const jakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Dwi Teknik — Servis, Jual & Sewa AC Jabodetabek",
-  description:
-    "Servis AC transparan, pilihan unit baru dan second, serta sewa pendingin acara di Jabodetabek.",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: DEFAULT_TITLE,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: DEFAULT_DESCRIPTION,
+  keywords: [
+    "servis AC",
+    "cuci AC",
+    "service AC Jabodetabek",
+    "service AC Jakarta",
+    "service AC Bogor",
+    "service AC Depok",
+    "jual AC baru",
+    "jual AC second",
+    "sewa standing AC",
+    "sewa AC acara",
+    "Dwi Teknik",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [
+      {
+        url: "/hero/img456.jpg",
+        width: 1200,
+        height: 900,
+        alt: DEFAULT_TITLE,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: ["/hero/img456.jpg"],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
   icons: {
     icon: "/dwi-teknik-favicon.png",
   },
