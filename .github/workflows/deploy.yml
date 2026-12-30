@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - master
+    paths-ignore:
+      - "README.md"
   workflow_dispatch:
 
 concurrency:
@@ -11,37 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Lint & Test
-    runs-on: ubuntu-latest
-    env:
-      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/dwi_teknik
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma client
-        run: npm run db:generate
-
-      - name: Run linter
-        run: npm run lint
-
-      - name: Run tests
-        run: npm run test
-
   deploy:
-    name: Build & Deploy to VPS
-    needs: verify
+    name: Verify, Build & Deploy to VPS
     runs-on: ubuntu-latest
 
     steps:
@@ -61,6 +34,12 @@ jobs:
         env:
           DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/dwi_teknik
         run: npm run db:generate
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Run tests
+        run: npm run test
 
       - name: Build Next.js app (Turbopack on Ubuntu)
         env:
@@ -72,17 +51,22 @@ jobs:
           NEXT_PUBLIC_WHATSAPP_URL: "https://wa.me/6289669485772"
         run: npm run build
 
-      - name: Pull code, install deps, and run migrations on VPS
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
-          envs: APP_DIR
-          script: |
-            set -e
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${{ secrets.VPS_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
 
+      - name: Sync code & database on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || 22 }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -p "$VPS_PORT" "${VPS_USER}@${VPS_HOST}" "APP_DIR='$VPS_APP_DIR' bash -s" << 'EOF'
+            set -e
             [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
             [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
 
@@ -92,10 +76,17 @@ jobs:
             git fetch origin master
             git reset --hard origin/master
 
-            echo "==> Installing dependencies..."
-            npm ci --include=dev
+            LOCK_HASH=$(sha256sum package-lock.json | awk '{print $1}')
+            PREV_HASH=$(cat .last-lock-hash 2>/dev/null || true)
 
-            echo "==> Loading environment variables..."
+            if [ ! -d node_modules ] || [ "$LOCK_HASH" != "$PREV_HASH" ]; then
+              echo "==> package-lock.json berubah, menjalankan npm ci..."
+              npm ci --include=dev
+              echo "$LOCK_HASH" > .last-lock-hash
+            else
+              echo "==> package-lock.json tidak berubah, skip npm ci."
+            fi
+
             set -a
             [ -f .env ] && . ./.env
             [ -f .env.local ] && . ./.env.local
@@ -105,26 +96,20 @@ jobs:
             echo "==> Generating Prisma client & running migrations..."
             npm run db:generate
             npm run db:deploy
+          EOF
+
+      - name: Upload .next build & restart PM2
         env:
-          APP_DIR: ${{ secrets.VPS_APP_DIR }}
-
-      - name: Upload .next build to VPS
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || 22 }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
         run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${{ secrets.VPS_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
-          tar -czf - .next | ssh -i ~/.ssh/id_deploy -p "${{ secrets.VPS_PORT || 22 }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "rm -rf '${{ secrets.VPS_APP_DIR }}/.next' && tar -xzf - -C '${{ secrets.VPS_APP_DIR }}'"
-
-      - name: Restart PM2 on VPS
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
-          script: |
+          tar -czf - .next | ssh -i ~/.ssh/id_deploy -p "$VPS_PORT" "${VPS_USER}@${VPS_HOST}" "
             set -e
-            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
-            [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+            [ -s \"\$HOME/.nvm/nvm.sh\" ] && . \"\$HOME/.nvm/nvm.sh\"
+            [ -f \"\$HOME/.bashrc\" ] && . \"\$HOME/.bashrc\"
+            rm -rf '$VPS_APP_DIR/.next'
+            tar -xzf - -C '$VPS_APP_DIR'
             pm2 reload dwi-nextjs --update-env || pm2 restart dwi-nextjs --update-env
+          "
