@@ -40,12 +40,39 @@ jobs:
         run: npm run test
 
   deploy:
-    name: Deploy to VPS
+    name: Build & Deploy to VPS
     needs: verify
     runs-on: ubuntu-latest
 
     steps:
-      - name: Deploy via SSH
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/dwi_teknik
+        run: npm run db:generate
+
+      - name: Build Next.js app (Turbopack on Ubuntu)
+        env:
+          DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/dwi_teknik
+          BETTER_AUTH_URL: https://dwiteknik.com
+          BETTER_AUTH_SECRET: ci-build-placeholder-secret-at-least-32-chars
+          BETTER_AUTH_TRUSTED_ORIGINS: https://dwiteknik.com
+          NEXT_PUBLIC_WHATSAPP_NUMBER: "+62 896-6948-5772"
+          NEXT_PUBLIC_WHATSAPP_URL: "https://wa.me/6289669485772"
+        run: npm run build
+
+      - name: Pull code, install deps, and run migrations on VPS
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -56,7 +83,6 @@ jobs:
           script: |
             set -e
 
-            # Muat PATH untuk Node/NVM/PM2 pada sesi non-interaktif
             [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
             [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
 
@@ -66,6 +92,9 @@ jobs:
             git fetch origin master
             git reset --hard origin/master
 
+            echo "==> Installing dependencies..."
+            npm ci --include=dev
+
             echo "==> Loading environment variables..."
             set -a
             [ -f .env ] && . ./.env
@@ -73,24 +102,29 @@ jobs:
             [ -f .env.production ] && . ./.env.production
             set +a
 
-            echo "==> Installing dependencies..."
-            npm ci
-
             echo "==> Generating Prisma client & running migrations..."
             npm run db:generate
             npm run db:deploy
-
-            echo "==> Building Next.js app (Webpack mode for AlmaLinux 8 GLIBC 2.28)..."
-            npm run build -- --webpack
-
-            echo "==> Restarting application..."
-            if command -v pm2 >/dev/null 2>&1; then
-              pm2 reload dwi-nextjs --update-env || pm2 restart dwi-nextjs --update-env
-            else
-              echo "PM2 tidak ditemukan. Jika pakai systemd, ganti baris ini dengan: sudo systemctl restart <nama-service>"
-              exit 1
-            fi
-
-            echo "==> Deploy selesai!"
         env:
           APP_DIR: ${{ secrets.VPS_APP_DIR }}
+
+      - name: Upload .next build to VPS
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${{ secrets.VPS_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+          tar -czf - .next | ssh -i ~/.ssh/id_deploy -p "${{ secrets.VPS_PORT || 22 }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "rm -rf '${{ secrets.VPS_APP_DIR }}/.next' && tar -xzf - -C '${{ secrets.VPS_APP_DIR }}'"
+
+      - name: Restart PM2 on VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+            [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+            pm2 reload dwi-nextjs --update-env || pm2 restart dwi-nextjs --update-env
