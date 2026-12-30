@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, MoreHorizontal, Pencil, Ban, Printer } from "lucide-react";
+import { Plus, MoreHorizontal, Pencil, Ban, Printer, Copy, Check, MessageCircle } from "lucide-react";
 import {
   adminApi,
   formatAdminDate,
@@ -835,6 +835,17 @@ function TransactionInvoice({
     },
   ]);
   const [nextLineItemId, setNextLineItemId] = useState(2);
+  const [includeWarranty, setIncludeWarranty] = useState(true);
+  const [warrantyDays, setWarrantyDays] = useState("30");
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const parsedWarrantyDays = Number(warrantyDays);
+  const validWarrantyDays =
+    Number.isInteger(parsedWarrantyDays) &&
+    parsedWarrantyDays > 0 &&
+    parsedWarrantyDays <= 365
+      ? parsedWarrantyDays
+      : 30;
+  const warrantyEndDate = addDaysToIso(transaction.occurredAt, validWarrantyDays);
   const lineTotals = lineItems.map(calculateInvoiceLineTotal);
   const hasInvalidLineItems = lineItems.some(
     (item, index) =>
@@ -965,6 +976,29 @@ function TransactionInvoice({
           <Plus size={14} aria-hidden="true" />
           Tambah baris rincian
         </button>
+        <div className={styles.invoiceWarrantyToggle}>
+          <label>
+            <input
+              type="checkbox"
+              checked={includeWarranty}
+              onChange={(event) => setIncludeWarranty(event.target.checked)}
+            />
+            <span>Sertakan Kartu Garansi</span>
+          </label>
+          {includeWarranty && (
+            <label>
+              <span>Masa berlaku (hari):</span>
+              <input
+                className={styles.invoiceWarrantyDays}
+                type="number"
+                min={1}
+                max={365}
+                value={warrantyDays}
+                onChange={(event) => setWarrantyDays(event.target.value)}
+              />
+            </label>
+          )}
+        </div>
         {hasInvalidLineItems && (
           <p className={styles.invoiceEditorAlert} role="alert">
             Lengkapi deskripsi, jumlah, unit, dan harga yang valid sebelum
@@ -1090,6 +1124,21 @@ function TransactionInvoice({
         </div>
       </section>
 
+      {includeWarranty && (
+        <section className={styles.invoiceWarranty} aria-label="Kartu garansi">
+          <strong>KARTU GARANSI RESMI ({validWarrantyDays} HARI)</strong>
+          <span>
+            Berlaku mulai {formatAdminDate(transaction.occurredAt)} s.d.{" "}
+            <strong>{formatAdminDate(warrantyEndDate)}</strong>
+          </span>
+          <small>
+            Garansi mencakup perbaikan ulang atas keluhan yang sama pada unit
+            atau pengerjaan yang tercantum di invoice ini (tidak berlaku untuk
+            kerusakan akibat kelistrikan eksternal/bencana).
+          </small>
+        </section>
+      )}
+
       <footer className={styles.invoiceFooter}>
         <div className={styles.invoiceThanks}>
           <strong>Terima kasih atas kepercayaan Anda kepada Dwi Teknik.</strong>
@@ -1105,16 +1154,129 @@ function TransactionInvoice({
 
       <div className={styles.invoiceEditorActions}>
         <button
+          className={styles.secondaryButton}
+          type="button"
+          disabled={hasInvalidLineItems}
+          onClick={async () => {
+            const text = buildWhatsAppInvoiceSummary({
+              transaction,
+              customerName,
+              lineItems,
+              lineTotals,
+              subtotal,
+              includeWarranty,
+              warrantyDays: validWarrantyDays,
+              warrantyEndDate,
+            });
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopiedSummary(true);
+              window.setTimeout(() => setCopiedSummary(false), 2500);
+            } catch {
+              // Abaikan jika clipboard diblokir browser
+            }
+          }}
+        >
+          {copiedSummary ? (
+            <Check size={15} aria-hidden="true" />
+          ) : (
+            <Copy size={15} aria-hidden="true" />
+          )}
+          {copiedSummary ? "Ringkasan WA tersalin" : "Salin ringkasan WA"}
+        </button>
+        {inquiry?.phone && formatWhatsAppPhone(inquiry.phone) && (
+          <a
+            className={styles.secondaryButton}
+            href={`https://wa.me/${formatWhatsAppPhone(inquiry.phone)}?text=${encodeURIComponent(
+              buildWhatsAppInvoiceSummary({
+                transaction,
+                customerName,
+                lineItems,
+                lineTotals,
+                subtotal,
+                includeWarranty,
+                warrantyDays: validWarrantyDays,
+                warrantyEndDate,
+              }),
+            )}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <MessageCircle size={15} aria-hidden="true" />
+            Kirim ke WA pelanggan
+          </a>
+        )}
+        <button
           className={styles.primaryButton}
           type="submit"
           disabled={hasInvalidLineItems}
         >
           <Printer size={15} aria-hidden="true" />
-          Cetak invoice · 9,5 × 11 inci
+          Cetak / Simpan PDF · 9,5 × 11 inci
         </button>
       </div>
     </form>
   );
+}
+
+function addDaysToIso(isoDate: string, days: number): string {
+  const date = new Date(isoDate);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString();
+}
+
+function formatWhatsAppPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("62")) return digits;
+  return digits;
+}
+
+function buildWhatsAppInvoiceSummary({
+  transaction,
+  customerName,
+  lineItems,
+  lineTotals,
+  subtotal,
+  includeWarranty,
+  warrantyDays,
+  warrantyEndDate,
+}: {
+  transaction: AdminTransaction;
+  customerName: string;
+  lineItems: InvoiceLineItem[];
+  lineTotals: (bigint | null)[];
+  subtotal: bigint;
+  includeWarranty: boolean;
+  warrantyDays: number;
+  warrantyEndDate: string;
+}): string {
+  const lines = [
+    `*NOTA & INVOICE — DWI TEKNIK*`,
+    `No. Invoice: ${transaction.id.slice(0, 8).toUpperCase()}`,
+    `Tanggal: ${formatAdminDate(transaction.occurredAt)}`,
+    `Kepada: ${customerName}`,
+    ``,
+    `*Rincian:*`,
+    ...lineItems.map((item, idx) => {
+      const total = lineTotals[idx];
+      return `${idx + 1}. ${item.description} (${item.quantity} ${item.unit}) — ${total === null ? "-" : formatRupiah(total)}`;
+    }),
+    ``,
+    `*Total: ${formatRupiah(subtotal)}*`,
+  ];
+
+  if (includeWarranty) {
+    lines.push(
+      ``,
+      `*Garansi Resmi ${warrantyDays} Hari*`,
+      `Berlaku s.d. ${formatAdminDate(warrantyEndDate)}`,
+    );
+  }
+
+  lines.push(``, `Terima kasih atas kepercayaan Anda kepada Dwi Teknik.`);
+  return lines.join("\n");
 }
 
 type InvoiceLineItem = {

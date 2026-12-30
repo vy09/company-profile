@@ -2807,6 +2807,52 @@
   overflow-wrap: anywhere;
 }
 
+.invoiceWarranty {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid #252525;
+  background: #f8fbf9;
+}
+
+.invoiceWarranty strong {
+  font-size: 10px;
+  color: #164e36;
+}
+
+.invoiceWarranty span,
+.invoiceWarranty small {
+  color: #344147;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.invoiceWarrantyToggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: #1f2933;
+}
+
+.invoiceWarrantyToggle label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.invoiceWarrantyDays {
+  width: 72px;
+  padding: 4px 8px;
+  border: 1px solid #cbd5d1;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
 .invoiceFooter {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 0.55fr);
@@ -3188,6 +3234,7 @@
   .invoiceInfoColumn,
   .invoiceIntro,
   .invoicePaymentSummary,
+  .invoiceWarranty,
   .invoiceFooter {
     break-inside: avoid;
     page-break-inside: avoid;
